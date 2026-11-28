@@ -1,0 +1,118 @@
+from pathlib import Path
+import math
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+ROOT = Path(__file__).resolve().parents[2]
+src = Image.open(ROOT / 'stories/台灣神宮/photo.png').convert('RGBA')
+a = np.asarray(src).copy()
+h, w = a.shape[:2]
+yy, xx = np.mgrid[:h, :w]
+rng = np.random.default_rng(1128)
+
+def inward_distance(binary, limit=32):
+    current = Image.fromarray(np.pad((binary * 255).astype('uint8'),1))
+    dist = np.zeros(binary.shape, dtype=np.float32)
+    for _ in range(limit):
+        dist += np.asarray(current)[1:-1,1:-1] > 127
+        current = current.filter(ImageFilter.MinFilter(3))
+    return dist
+
+# Only the actual paper participates; invisible RGB colors never become paper.
+paper = a[:, :, 3] >= 128
+old_distance = inward_distance(paper)
+erosion = 1.2 + 1.6*(1+np.sin(yy*.073+np.sin(xx*.039))) + .8*(1+np.sin(xx*.14+yy*.11))
+paper &= old_distance > erosion
+
+S = 4
+holes = Image.new('L', (w*S, h*S), 0)
+draw = ImageDraw.Draw(holes)
+
+def polygon(points):
+    draw.polygon([(round(x*S), round(y*S)) for x,y in points], fill=255)
+
+def organic(cx, cy, rx, ry, seed, angle=0):
+    r = np.random.default_rng(seed)
+    phases = r.uniform(0, 2*math.pi, 4)
+    pts=[]
+    for t in np.linspace(0, 2*math.pi, 160, endpoint=False):
+        radius=1+.12*math.sin(3*t+phases[0])+.075*math.sin(5*t+phases[1])+.035*math.sin(11*t+phases[2])+.018*math.sin(23*t+phases[3])
+        u,v=rx*radius*math.cos(t),ry*radius*math.sin(t)
+        pts.append((cx+u*math.cos(angle)-v*math.sin(angle),cy+u*math.sin(angle)+v*math.cos(angle)))
+    polygon(pts)
+
+# Asymmetric eye apertures, including a taper beneath the viewer-left eye.
+polygon([(600,330),(609,326),(619,328),(628,333),(632,342),(628,351),(621,356),(617,367),(611,373),(607,385),(600,394),(602,378),(604,366),(600,356),(597,345)])
+organic(675,346,22,24,7,.18)
+organic(641,399,25,10,9,.05)
+for args in [(290,160,12,20,11,.35),(185,225,26,17,12,-.2),
+             (285,420,29,34,13,.3),(105,480,8,17,14,-.2),
+             (195,775,28,18,15,-.28),(165,855,13,16,16,.4),
+             (500,645,32,40,17,-.2),(665,845,11,17,18,-.5)]:
+    organic(*args)
+
+# Physically consumed perimeter bites, rather than just a tinted rectangular rim.
+for args in [(15,16,26,23,31,.1),(749,12,27,17,32,.1),
+             (10,1008,27,29,33,.2),(750,1009,32,24,34,.2),
+             (184,1,23,10,35,.2),(438,1,34,13,36,-.2),
+             (4,248,13,25,37,.2),(3,666,10,20,38,-.2),
+             (763,179,13,29,39,.1),(763,582,16,26,40,-.2),
+             (761,916,18,21,41,.2),(278,1021,29,15,42,-.1),
+             (592,1022,21,12,43,.2)]:
+    organic(*args)
+hole_image=holes.resize((w,h), Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(.35))
+hole_alpha=np.asarray(hole_image).astype(np.float32)/255
+remaining=paper & (hole_alpha < .5)
+distance=inward_distance(remaining)
+# Gaussian coverage gives isotropic, continuous scorch falloff: no square-distance rings.
+coverage=Image.fromarray(np.clip(255*paper*(1-hole_alpha),0,255).astype('uint8'))
+alpha_image=coverage.filter(ImageFilter.GaussianBlur(.45))
+alpha=np.asarray(alpha_image).copy()
+alpha[~paper]=0
+def outside_blur(radius):
+    padded=Image.new('L',(w+80,h+80),0)
+    padded.paste(coverage,(40,40))
+    blurred=padded.filter(ImageFilter.GaussianBlur(radius)).crop((40,40,w+40,h+40))
+    return 1-np.asarray(blurred).astype(np.float32)/255
+fine=outside_blur(1.25)
+wide=outside_blur(4.5)
+soft=outside_blur(8)
+noise_base=Image.fromarray(rng.integers(0,256,(h,w),dtype='uint8'))
+noise=np.asarray(noise_base.filter(ImageFilter.GaussianBlur(1.4))).astype(float)/255
+edge_strength=np.clip(1.65*fine+.55*wide+.16*soft,0,.96)
+connected=Image.fromarray((remaining*255).astype('uint8'))
+ImageDraw.floodfill(connected,(w-1,h//2),128)
+outside=Image.fromarray(((np.asarray(connected)==128)*255).astype('uint8'))
+outer_heat=np.asarray(outside.filter(ImageFilter.GaussianBlur(7))).astype(float)/255
+edge_strength=np.maximum(edge_strength,np.clip(outer_heat*2.4,0,.98))
+edge_strength*=.84+.28*noise
+edge_strength[distance>24]=0
+edge_strength*=remaining
+char=np.stack([25+noise*12,19+noise*9,14+noise*7],axis=-1)
+rgb=a[:,:,:3].astype(np.float32)
+mix=edge_strength
+out=rgb*(1-mix[:,:,None])+char*mix[:,:,None]
+result=a.copy()
+result[:,:,:3]=np.clip(out,0,255).astype('uint8')
+result[:,:,3]=np.minimum(a[:,:,3],alpha)
+result[result[:,:,3]==0,:3]=0
+dest=ROOT/'output/imagegen/kato-memory-stage3-paper-mask-v17.png'
+Image.fromarray(result).save(dest)
+
+# Verification: pixels away from cut edges are byte-identical to original.
+safe=(distance>24)&(hole_alpha==0)&paper
+assert np.array_equal(result[safe,:3],a[safe,:3])
+assert result[:,800:,3].max()==0
+for x,y in [(615,340),(675,346),(641,399),(290,160),(500,645),(665,845)]:
+    assert result[y,x,3]==0
+print(f'Saved: {dest}\nUnchanged original RGB pixels: {safe.sum()}\nVerified transparent holes and right side.')
+lip_region=result[393:401,619:656,3]
+coverage_fraction=(lip_region<10).mean()
+assert coverage_fraction>.80, coverage_fraction
+print(f'Lip region transparent coverage: {coverage_fraction:.1%}')
+bg=np.zeros((h,w,4),dtype='uint8')
+checker=((xx//24+yy//24)%2)*24+220
+bg[:,:,:3]=checker[:,:,None]
+bg[:,:,3]=255
+preview=Image.alpha_composite(Image.fromarray(bg),Image.fromarray(result))
+preview.save(ROOT/'output/imagegen/kato-memory-stage3-paper-mask-v17-preview.png')

@@ -1408,3 +1408,10 @@ body {
   .story-seal.show { animation: none; opacity: 0.95; }
   .story-next-hint { animation: none; }
 }
+
+/* 解謎分頁底部的帳號查詢，隨內容正常捲動。 */
+.quest-account-id { margin-top: 48px; padding: 24px 0; border-top: 1px solid #c4a46b55; }
+.quest-account-id { text-align: center; }
+.quest-account-id button { display: inline; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; cursor: pointer; }
+.quest-account-id button:disabled { opacity: .5; cursor: default; }
+#copy-my-uid-status { min-height: 1.5em; margin-top: 10px; font-size: 12px; }

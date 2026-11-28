@@ -1,0 +1,5 @@
+編號,類型,訊息A,訊息B,秒數,紅字
+hello,npc,另一個神社的訊息,翻譯,0,
+reply,player,收到,,,
+wait,blank,,,1,
+mission,hint,另一個獨立任務,,,

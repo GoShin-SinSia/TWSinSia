@@ -44,6 +44,7 @@
     <div class="user-bar">
       <img id="user-avatar" class="user-avatar" src="" alt="" />
       <span id="user-name" class="user-name"></span>
+      <button id="toggle-test-mode" class="logout-btn" type="button" hidden aria-pressed="false">一般模式（切換測試模式）</button>
       <button id="logout-btn" class="logout-btn">登出</button>
     </div>
 
@@ -82,13 +83,17 @@
       <div class="quest-intro">
         <h2 class="quest-tagline">迷走神界，尋訪神祇。</h2>
         <p>跟著線索走到現場、找出遺構、解開謎題。<br>進度會自動存檔，可以分好幾天、好幾個地點慢慢完成。</p>
-        <p class="quest-summary" id="quest-summary"></p>
+        <p class="quest-summary" id="quest-summary" aria-live="polite"></p>
+        <div id="quest-total-progress" class="quest-total-progress" role="progressbar" aria-label="神社解謎完成進度" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><span id="quest-total-fill"></span></div>
       </div>
       <div class="grid" id="quest-shrine-grid" aria-label="解謎神社"></div>
-      <div class="quest-list" id="quest-list"></div>
       <div id="quest-empty" class="empty-hint" style="display:none">
         <span class="empty-icon">🧩</span>
         <p>解謎任務準備中，敬請期待。</p>
+      </div>
+      <div class="quest-account-id">
+        <button id="copy-my-uid" type="button" disabled>遇到任何問題？點擊複製UID: <span id="my-uid">尚未登入</span></button>
+        <p id="copy-my-uid-status" role="status" aria-live="polite"></p>
       </div>
     </section>
 
@@ -117,7 +122,7 @@
           <button class="check-btn" id="radar-toggle" onclick="toggleRadar()">🧭 開始追蹤</button>
           <a class="radar-gmap" id="radar-gmap" target="_blank" rel="noopener" style="visibility:hidden">Google 地圖步行導航 ↗</a>
         </div>
-        <button type="button" class="check-btn" id="chat-task-cheat" hidden onclick="completeChatTask({ cheat: true })">作弊打卡</button>
+        <button type="button" class="check-btn" id="chat-task-cheat" hidden onclick="Chat.completeTask({ cheat: true })">作弊打卡</button>
         <p class="radar-tip">追蹤時走進任何神社 50 公尺內會自動打卡。</p>
       </div>
 
@@ -236,14 +241,18 @@
   </div>
 
   <script src="csv.js"></script>
+  <script src="test-mode.js"></script>
   <script src="credits.js"></script>
   <script src="data.js"></script>
   <script src="story.js"></script>
   <script src="ai.js"></script>
   <script src="badges.js"></script>
-  <script src="shrine-chat.js"></script>
-  <script src="shrine-chat-player.js"></script>
-  <script src="shrine-profile.js"></script>
+  <script src="chat/registry.js"></script>
+  <script src="chat/profile.js"></script>
+  <script src="chat/photo-presentation.js"></script>
+  <script src="chat/runtime.js"></script>
+  <script src="stories/台灣神宮/scenario.js"></script>
+  <script src="quest-page.js"></script>
   <script src="app.js"></script>
   <script type="module" src="firebase.js"></script>
 </body>

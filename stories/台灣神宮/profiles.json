@@ -1,0 +1,131 @@
+{
+  "profiles": {
+    "initial": {
+      "about": "簡介尚未公開。",
+      "following": [],
+      "posts": []
+    },
+    "relics": {
+      "about": "簡介尚未公開。",
+      "photo": {
+        "label": "IMG-0306",
+        "src": "stories/台灣神宮/photo.png",
+        "width": 1536,
+        "height": 1024,
+        "bounds": [
+          0,
+          0,
+          774,
+          1024
+        ]
+      },
+      "following": [
+        "article",
+        "name-history",
+        "taipei-travel",
+        "nasu-paintings",
+        "treasure-log",
+        "grand-hotel-photos"
+      ],
+      "posts": []
+    },
+    "burnt": {
+      "about": "簡介尚未公開。",
+      "photo": {
+        "label": "IMG-03066666666666666666666",
+        "fillCharacter": "6",
+        "fillPrefix": "IMG-0306",
+        "src": "stories/台灣神宮/burnt.png",
+        "width": 1536,
+        "height": 1024,
+        "bounds": [
+          0,
+          0,
+          820,
+          1024
+        ],
+        "closeUp": [
+          558,
+          260,
+          165,
+          200
+        ],
+        "firstOpen": {
+          "id": "burnt-photo",
+          "delayMs": 3000,
+          "backgroundColor": "#d12b32"
+        }
+      },
+      "following": [],
+      "posts": []
+    }
+  },
+  "articles": [
+    {
+      "id": "article",
+      "title": "臺灣神社遺物去向整理",
+      "author": "瑤瑤寶寶",
+      "handle": "yaoyaobaby0911",
+      "avatar": "瑤",
+      "toolbar": "瑤瑤的追蹤筆記",
+      "eyebrow": "走走看看 · 遺物筆記",
+      "color": "",
+      "file": "stories/台灣神宮/articles/article.html"
+    },
+    {
+      "id": "name-history",
+      "title": "臺灣神社名稱進化史",
+      "author": "起墨汁世家",
+      "handle": "inkinkinkink",
+      "avatar": "墨",
+      "toolbar": "起墨汁世家的歷史筆記",
+      "eyebrow": "歷史筆記",
+      "color": "",
+      "file": "stories/台灣神宮/articles/name-history.html"
+    },
+    {
+      "id": "taipei-travel",
+      "title": "台北遊記0922",
+      "author": "＊↖(＾ω＾)↗＊",
+      "handle": "cat1314520",
+      "avatar": "喵",
+      "toolbar": "旅遊日記",
+      "eyebrow": "走走看看 · 遊記",
+      "color": "",
+      "file": "stories/台灣神宮/articles/taipei-travel.html"
+    },
+    {
+      "id": "nasu-paintings",
+      "title": "那須雅城的畫作之三",
+      "author": "大緯",
+      "handle": "a912630335",
+      "avatar": "緯",
+      "toolbar": "大緯的畫作筆記",
+      "eyebrow": "畫作筆記",
+      "color": "blue",
+      "file": "stories/台灣神宮/articles/nasu-paintings.html"
+    },
+    {
+      "id": "treasure-log",
+      "title": "尋寶記(0903更新)",
+      "author": "韓子建",
+      "handle": "ryanhandsome1111",
+      "avatar": "韓",
+      "toolbar": "韓子建的尋寶記",
+      "eyebrow": "尋寶筆記",
+      "color": "blue",
+      "file": "stories/台灣神宮/articles/treasure-log.html"
+    },
+    {
+      "id": "grand-hotel-photos",
+      "title": "圓山大飯店合影",
+      "author": "雌獅旅行團",
+      "handle": "0982110k23",
+      "avatar": "獅",
+      "toolbar": "雌獅旅行團",
+      "eyebrow": "旅行合影",
+      "color": "",
+      "file": "stories/台灣神宮/articles/grand-hotel-photos.html"
+    }
+  ]
+}

@@ -15,7 +15,7 @@ if (!window.solved) window.solved = new Set();                   // 解開的謎
 if (!window.aiStories) window.aiStories = new Map();             // 'spotId:ai-日期' → variant
 if (!window.quests) window.quests = new Map();                   // 'spotId:key' → 解謎進度
 
-const DEBUG = new URLSearchParams(location.search).has('debug');
+// 測試工具由指定 UID 的模式切換統一控制。
 const ONSITE_DEFAULT_RADIUS = 60;
 
 /* ==========================================
@@ -172,21 +172,29 @@ function getFilteredSpots() {
    渲染：圖鑑頁
    ========================================== */
 
-function createShrineCard(spot) {
-  const ok = window.collected.has(spot.id);
+function createShrineCard(spot, options = {}) {
+  const quest = options.quest;
+  const ok = quest ? quest.completed : window.collected.has(spot.id);
   const card = document.createElement('div');
   card.className = `stamp-card${ok ? ' is-collected' : ''}`;
   card.setAttribute('role', 'button');
   card.setAttribute('tabindex', '0');
-  card.setAttribute('aria-label', `${spot.name}，${ok ? '已集章' : '尚未集章'}`);
+  card.setAttribute('aria-label', `${spot.name}，${quest ? quest.label : ok ? '已集章' : '尚未集章'}`);
   card.innerHTML = `
     <div class="stamp-badge ${ok ? 'badge-collected' : 'badge-locked'}" aria-hidden="true">${ok ? '✓' : '🔒'}</div>
     <div class="stamp-category-tag">${spot.category}</div>
     ${storyMark(spot.id)}
-    ${buildImgHTML(spot, !ok)}
+    ${buildImgHTML(spot, quest ? !quest.accessible : !ok)}
     <div class="stamp-name">${escapeHTML(spot.name)}</div>
     <div class="stamp-city">${escapeHTML(spot.city)}</div>
   `;
+  if (quest) {
+    card.classList.add('quest-shrine-card');
+    card.classList.toggle('is-maintenance', !!quest.blocked && !quest.development);
+    card.classList.toggle('is-development', !!quest.blocked && !!quest.development);
+    const badge = card.querySelector('.stamp-badge'); badge.textContent = ok ? '✓' : !quest.accessible ? '🔒' : quest.started ? '⋯' : '○';
+    const state = document.createElement('div'); state.className = 'quest-shrine-status'; state.textContent = `${quest.label}${quest.hasPuzzle ? '' : ' · 劇情'}`; card.appendChild(state);
+  }
   card.addEventListener('click', () => openModal(spot));
   card.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openModal(spot); }
@@ -259,16 +267,15 @@ function renderBag() {
   list.innerHTML = '';
 
   const storyCount = window.unlockedStories.size;
-  const hasChat = !!window.taiwanChat?.started;
-  const hasMemory = !!window.taiwanChat?.player?.memory;
+  const completedQuestCount = questShrineEntries().filter(entry => entry.counted && entry.completed).length;
+  const chatCount = Chat.bagCount();
   stats.innerHTML = `
-    <div><strong>${window.items.size + Number(hasChat) + Number(hasMemory)}</strong><span>道具</span></div>
-    <div><strong>${window.solved.size}</strong><span>解開的謎</span></div>
+    <div><strong>${window.items.size + chatCount}</strong><span>道具</span></div>
+    <div><strong>${completedQuestCount}</strong><span>解開的謎</span></div>
     <div><strong>${storyCount}</strong><span>聽過的故事</span></div>`;
 
-  empty.style.display = window.items.size || hasChat ? 'none' : 'block';
-  if (hasChat) appendTaiwanChatItem(list);
-  if (hasMemory) appendChatMemoryItem(list);
+  empty.style.display = window.items.size || chatCount ? 'none' : 'block';
+  Chat.appendBag(list);
 
   for (const [name, it] of window.items) {
     const spot = SPOTS.find(s => s.id === it.spotId);
@@ -426,7 +433,7 @@ function fillRadarTargets() {
   if (!sel || !SPOTS.length) return;
   const keep = sel.value || String(radar.target);
   sel.innerHTML = '<option value="auto">最近的未集章神社</option>' +
-    (activeChatTaskTarget() ? `<option value="chat-task">${escapeHTML(activeChatTaskTarget().name)}</option>` : '') +
+    Chat.taskTargets().map(({session, target}) => `<option value="${Chat.taskKey(session.config.id)}">${escapeHTML(target.name)}</option>`).join('') +
     (radar.customTarget ? `<option value="custom">🧩 ${escapeHTML(radar.customTarget.name)}</option>` : '') +
     ['官社', '縣社', '鄉社', '未分類'].map(cat => {
       const list = SPOTS.filter(s => s.category === cat);
@@ -435,8 +442,8 @@ function fillRadarTargets() {
         `<option value="${s.id}">${window.collected.has(s.id) ? '✓ ' : ''}${escapeHTML(s.name)}</option>`).join('') + '</optgroup>';
     }).join('');
   sel.value = [...sel.options].some(o => o.value === keep) ? keep : 'auto';
-  if (radar.target === 'chat-task' && !activeChatTaskTarget()) { radar.target = 'auto'; radar.lastDist = null; }
-  updateChatTaskCheatButton();
+  if (String(radar.target).startsWith('chat-task:') && !Chat.selectedTask()) { radar.target = 'auto'; radar.lastDist = null; }
+  Chat.updateCheatButton();
 }
 
 function setRadarTarget(value) {
@@ -445,13 +452,13 @@ function setRadarTarget(value) {
   radar.lastDist = null;
   const sel = document.getElementById('radar-target');
   if (sel) { fillRadarTargets(); sel.value = String(value); }
-  updateChatTaskCheatButton();
+  Chat.updateCheatButton();
   drawRadar();
 }
 
 function resolveRadarTarget() {
   const t = radar.target;
-  if (t === 'chat-task') return activeChatTaskTarget();
+  if (String(t).startsWith('chat-task:')) return Chat.selectedTask()?.target || null;
   if (t && typeof t === 'object') return t;
   if (t !== 'auto') {
     const s = SPOTS.find(s => String(s.id) === String(t));
@@ -596,7 +603,8 @@ function drawRadar() {
 
 // 雷達追蹤中走進任何神社的範圍 → 自動打卡（每間每次開頁只觸發一次）
 function autoCheckIn(lat, lng) {
-  if (radar.target === 'chat-task') { completeChatTask({ lat, lng }); return; }
+  if (checkInBusy) return;
+  if (String(radar.target).startsWith('chat-task:')) { Chat.completeTask({ lat, lng }); return; }
   if (storyState) return; // 劇情播放中不打擾
   const { spot, dist } = findNearest(lat, lng);
   if (!spot || dist > spot.radius || radar.autoChecked.has(spot.id)) return;
@@ -608,83 +616,98 @@ function autoCheckIn(lat, lng) {
    打卡主流程
    ========================================== */
 
+let checkInBusy = false;
 async function processCheckIn(lat, lng, { forceSpot = null } = {}) {
-  if (!forceSpot && radar.target === 'chat-task') {
-    const task = activeChatTaskTarget();
-    if (task && haversine(lat, lng, task.lat, task.lng) > task.radius) showGpsError(`尚未抵達「${task.name}」，需在 ${task.radius} 公尺內打卡。`);
-    else await completeChatTask({ lat, lng });
-    return;
-  }
-  let spot, dist;
-  if (forceSpot) { spot = forceSpot; dist = 0; }
-  else ({ spot, dist } = findNearest(lat, lng));
-  if (!spot) return;
-
-  const nearestBox = document.getElementById('nearest-box');
-  nearestBox.style.display = 'block';
-  document.getElementById('nearest-name').textContent = spot.name + ' ' + spot.emoji;
-  document.getElementById('nearest-dist').textContent = '距離 ' + fmtDist(dist);
-
-  const banner = document.getElementById('result-banner');
-  banner.style.display = 'block';
-
-  if (dist > spot.radius) {
-    banner.className = 'result-banner result-fail';
-    banner.textContent =
-      `距離「${spot.name}」還有 ${fmtDist(dist)}，再靠近一點（需在 ${spot.radius} 公尺內）`;
-    return;
-  }
-
-  await storiesReady;
-  const date = getStoryDate();
-  const isNew = !window.collected.has(spot.id);
-  if (isNew) window.collected.add(spot.id);
-
-  // 1. 先找作者寫好的劇情（解謎任務不在打卡時自動播，改到解謎頁開始）
-  let variant = pickStoryVariant(spot.id, date, window.unlockedStories, gameCtx(), { excludeQuests: true });
-  const questsHere = availableQuestsAt(spot, date);
-
-  // 2. 這間神社完全沒有登記劇情 → 問 AI（同一天同一間只問一次）
-  if (!variant && !hasWrittenStories(spot.id)) {
-    const aiKey = `${spot.id}:ai-${toDateKey(date)}`;
-    variant = window.aiStories.get(aiKey) || null;
-    if (!variant && AI_CONFIG.mode !== 'off') {
-      banner.className = 'result-banner result-already';
-      banner.textContent = '🦊 有什麼聲音在耳邊響起……';
-      variant = await requestAIStory(spot, date, gameCtx());
-      if (variant) window.aiStories.set(aiKey, variant);
+  if (checkInBusy) return;
+  checkInBusy = true;
+  const checkInOwner = window._firebaseUser;
+  try {
+    if (!forceSpot && String(radar.target).startsWith('chat-task:')) {
+      const task = Chat.selectedTask()?.target;
+      if (task && haversine(lat, lng, task.lat, task.lng) > task.radius) showGpsError(`尚未抵達「${task.name}」，需在 ${task.radius} 公尺內打卡。`);
+      else await Chat.completeTask({ lat, lng });
+      return;
     }
-  }
+    let spot, dist;
+    if (forceSpot) { spot = forceSpot; dist = 0; }
+    else ({ spot, dist } = findNearest(lat, lng));
+    if (!spot) return;
 
-  const key = variant && storyKey(spot.id, variant);
-  const storyIsNew = !!variant && !window.unlockedStories.has(key);
-  if (storyIsNew) window.unlockedStories.set(key, toDateKey(date));
+    const nearestBox = document.getElementById('nearest-box');
+    nearestBox.style.display = 'block';
+    document.getElementById('nearest-name').textContent = spot.name + ' ' + spot.emoji;
+    document.getElementById('nearest-dist').textContent = '距離 ' + fmtDist(dist);
 
-  const freshBadges = isNew ? checkBadges(date) : [];
-  if (isNew || storyIsNew || freshBadges.length) await save();
-  if (isNew) { renderGallery(); fillRadarTargets(); }
+    const banner = document.getElementById('result-banner');
+    banner.style.display = 'block';
 
-  if (isNew) {
-    banner.className = 'result-banner result-success';
-    banner.textContent = `🎉 恭喜！成功集到「${spot.name}」的章！`;
-  } else {
-    banner.className = 'result-banner result-already';
-    banner.textContent = `你已經集過「${spot.name}」的章囉！`;
-  }
-  if (storyIsNew) {
-    banner.textContent += `\n📜 解鎖新劇情「${variant.title}」`;
-  } else if (!variant && !questsHere.length && getStoryVariants(spot.id).length) {
-    banner.textContent += '\n今天這裡很安靜。換個日子再來看看吧。';
-  }
-  showQuestHint(questsHere);
-  if (freshBadges.length) banner.textContent += `\n🏅 獲得徽章「${freshBadges.map(b => b.name).join('」「')}」`;
+    if (dist > spot.radius) {
+      banner.className = 'result-banner result-fail';
+      banner.textContent =
+        `距離「${spot.name}」還有 ${fmtDist(dist)}，再靠近一點（需在 ${spot.radius} 公尺內）`;
+      return;
+    }
 
-  if (variant) {
-    pendingBadges.push(...freshBadges);
-    openStory(spot, variant, { justUnlocked: storyIsNew, date });
-  } else {
-    celebrateBadges(freshBadges);
-  }
+    await storiesReady;
+    if (checkInOwner !== window._firebaseUser) return;
+    const date = getStoryDate();
+    const isNew = !window.collected.has(spot.id);
+    if (isNew) window.collected.add(spot.id);
+
+    if (isNew) { await save(); renderGallery(); fillRadarTargets(); }
+    if (checkInOwner !== window._firebaseUser) return;
+    renderQuests();
+    await showCheckInNotice(spot);
+    if (checkInOwner !== window._firebaseUser) return;
+
+    // 1. 先找作者寫好的劇情（解謎任務不在打卡時自動播，改到解謎頁開始）
+    let variant = pickStoryVariant(spot.id, date, window.unlockedStories, gameCtx(), { excludeQuests: true });
+    const questsHere = availableQuestsAt(spot, date);
+
+    // 2. 這間神社完全沒有登記劇情 → 問 AI（同一天同一間只問一次）
+    if (!variant && !hasWrittenStories(spot.id)) {
+      const aiKey = `${spot.id}:ai-${toDateKey(date)}`;
+      variant = window.aiStories.get(aiKey) || null;
+      if (!variant && AI_CONFIG.mode !== 'off') {
+        banner.className = 'result-banner result-already';
+        banner.textContent = '🦊 有什麼聲音在耳邊響起……';
+        variant = await requestAIStory(spot, date, gameCtx());
+        if (checkInOwner !== window._firebaseUser) return;
+        if (variant) window.aiStories.set(aiKey, variant);
+      }
+    }
+
+    const key = variant && storyKey(spot.id, variant);
+    const storyIsNew = !!variant && !window.unlockedStories.has(key);
+    if (storyIsNew) window.unlockedStories.set(key, toDateKey(date));
+
+    const freshBadges = isNew ? checkBadges(date) : [];
+    if (storyIsNew || freshBadges.length) await save();
+    if (checkInOwner !== window._firebaseUser) return;
+    if (isNew) { renderGallery(); fillRadarTargets(); }
+
+    if (isNew) {
+      banner.className = 'result-banner result-success';
+      banner.textContent = `🎉 恭喜！成功集到「${spot.name}」的章！`;
+    } else {
+      banner.className = 'result-banner result-already';
+      banner.textContent = `你已經集過「${spot.name}」的章囉！`;
+    }
+    if (storyIsNew) {
+      banner.textContent += `\n📜 解鎖新劇情「${variant.title}」`;
+    } else if (!variant && !questsHere.length && getStoryVariants(spot.id).length) {
+      banner.textContent += '\n今天這裡很安靜。換個日子再來看看吧。';
+    }
+    showQuestHint(spot);
+    if (freshBadges.length) banner.textContent += `\n🏅 獲得徽章「${freshBadges.map(b => b.name).join('」「')}」`;
+
+    if (variant) {
+      pendingBadges.push(...freshBadges);
+      openStory(spot, variant, { justUnlocked: storyIsNew, date });
+    } else {
+      celebrateBadges(freshBadges);
+    }
+  } finally { checkInBusy = false; }
 }
 
 /* ==========================================
@@ -724,13 +747,16 @@ function renderModalActions(spot) {
   box.classList.toggle('quest-modal-actions', currentModalIsQuest);
   box.innerHTML = '';
   if (currentModalIsQuest) {
+    if (questShrineEntries().find(entry => entry.spot.id === spot.id)?.blocked) return;
     const action = document.createElement('button');
     action.className = 'modal-act';
-    action.textContent = spot.id === 301 ? '重置劇情' : '結局收集';
-    action.disabled = spot.id !== 301;
-    if (spot.id === 301) {
-      action.hidden = !CHAT_CHAPTER_TEST_MODE;
-      action.addEventListener('click', openChatChapterMenu);
+    const chat = Chat.forSpot(spot.id);
+    if (chat && !Chat.isAvailable(chat.config.id)) return;
+    action.textContent = chat ? '重置劇情' : '結局收集';
+    action.disabled = !chat;
+    if (chat) {
+      action.hidden = !isTestMode();
+      action.addEventListener('click', () => chat.chapters());
     }
     box.appendChild(action);
     return;
@@ -764,11 +790,12 @@ function renderModalActions(spot) {
     box.appendChild(p);
   }
 
-  if (DEBUG) {
+  if (isTestMode()) {
     const dbg = document.createElement('button');
     dbg.className = 'modal-act debug';
     dbg.textContent = '🧪 模擬在此打卡';
     dbg.addEventListener('click', () => {
+      if (!isTestMode()) return;
       closeModal();
       switchTab('gps');
       processCheckIn(spot.lat, spot.lng, { forceSpot: spot });
@@ -780,8 +807,8 @@ function renderModalActions(spot) {
 // Modal 裡的劇情章節列表
 function renderModalStories(spot) {
   const box = document.getElementById('modal-stories');
-  if (currentModalIsQuest && spot.id === 301) {
-    renderTaiwanChatEntry(box);
+  if (currentModalIsQuest) {
+    renderQuestDetails(box, spot);
     return;
   }
   const variants = getStoryVariants(spot.id);
@@ -952,6 +979,7 @@ const todayKey = () => toDateKey(new Date());
 
 function openStory(spot, variant, opts = {}) {
   if (!variant || !variant.lines.length) return false;
+  if (!opts.experience && isQuestVariant(variant) && !variant.ai && !questVariantAccessible(spot, variant)) return false;
   stopOnsiteWatch();
   const qKey = storyKey(spot.id, variant);
   // 體驗模式不存解謎進度，當成一般劇情播放
@@ -1299,7 +1327,7 @@ function renderOnsite(line, box) {
       <div class="story-ask-tools">
         <button type="button" class="story-btn primary" data-act="here">📍 我到了</button>
         ${already ? '<button type="button" class="story-btn ghost" data-act="skip">已完成過，繼續</button>' : ''}
-        ${DEBUG || storyState.experience ? `<button type="button" class="story-btn ghost" data-act="debug">${storyState.experience ? '🦊 體驗：略過這關' : '🧪 略過'}</button>` : ''}
+        ${isTestMode() || storyState.experience ? `<button type="button" class="story-btn ghost" data-act="debug">${storyState.experience ? '🦊 體驗：略過這關' : '🧪 略過'}</button>` : ''}
       </div>
       ${line.hints.length ? `<div class="story-hints">${line.hints.map(h => `<p>💡 ${escapeHTML(fillText(h))}</p>`).join('')}</div>` : ''}
     </div>`;
@@ -1349,7 +1377,7 @@ function renderOnsite(line, box) {
     );
   });
   box.querySelector('[data-act="skip"]')?.addEventListener('click', () => pass(false));
-  box.querySelector('[data-act="debug"]')?.addEventListener('click', () => pass(false));
+  box.querySelector('[data-act="debug"]')?.addEventListener('click', () => { if (isTestMode() || storyState?.experience) pass(false); });
 }
 
 /* ---------- 道具 ---------- */
@@ -1521,104 +1549,15 @@ function availableQuestsAt(spot, date) {
     .filter(x => x.info.available && x.info.state !== 'done');
 }
 
-function showQuestHint(list) {
+function showQuestHint(spot) {
   const el = document.getElementById('quest-hint');
   if (!el) return;
-  el.innerHTML = '';
-  el.hidden = !list.length;
-  if (!list.length) return;
-  const p = document.createElement('p');
-  p.textContent = `🧩 這裡有解謎任務：${list.map(x => '「' + x.v.title + '」').join('')}`;
-  const b = document.createElement('button');
-  b.className = 'story-btn primary';
-  b.textContent = list.length === 1 ? (list[0].info.state === 'active' ? '繼續解謎' : '開始解謎') : '前往解謎頁';
-  b.addEventListener('click', () => {
-    if (list.length === 1) openStory(list[0].spot, list[0].v);
-    else switchTab('quest');
-  });
-  el.append(p, b);
-}
-
-function renderQuests() {
-  // 暫時展示這兩座神社，沿用圖鑑的卡片與詳情，不改劇情條件。
-  const shrineGrid = document.getElementById('quest-shrine-grid');
-  const featuredSpots = [101, 301].map(id => SPOTS.find(s => s.id === id)).filter(Boolean);
-  if (shrineGrid) shrineGrid.replaceChildren(...featuredSpots.map(createShrineCard));
-  const listEl = document.getElementById('quest-list');
-  const empty = document.getElementById('quest-empty');
-  if (!listEl) return;
-  listEl.innerHTML = '';
-  const date = getStoryDate();
-  const order = { active: 0, new: 1, locked: 2, done: 3 };
-  const items = allQuests().map(x => {
-    const info = questInfo(x.spot, x.v, date);
-    const group = info.state === 'new' && !info.available ? 'locked' : info.state;
-    return { ...x, info, group };
-  }).sort((a, b) => order[a.group] - order[b.group]);
-
-  empty.style.display = items.length || featuredSpots.length ? 'none' : 'block';
-  const doneN = items.filter(x => x.info.q && x.info.q.doneDate).length;
-  document.getElementById('quest-summary').textContent =
-    items.length ? `完成 ${doneN} / ${items.length} 個任務` : '';
-
-  for (const { spot, v, info, group } of items) {
-    const card = document.createElement('article');
-    card.className = `quest-card ${group}`;
-    const tag = { active: '進行中', new: '未開始', locked: '尚未開放', done: '✓ 已完成' }[group];
-    const when = describeWhen(v.when);
-    card.innerHTML = `
-      <div class="quest-head">
-        <div class="quest-thumb"><img src="${spot.imagePast}" alt="" loading="lazy" onerror="this.replaceWith('⛩️')"></div>
-        <div class="quest-head-text">
-          <div class="quest-spot">${escapeHTML(spot.name)}・${spot.category}</div>
-          <div class="quest-title">${escapeHTML(v.title)}</div>
-        </div>
-        <span class="quest-tag">${tag}</span>
-      </div>
-      <div class="quest-meta">
-        ${info.onsite[1] ? `<span>📍 現場 ${info.onsite[0]}/${info.onsite[1]}</span>` : ''}
-        ${info.ask[1] ? `<span>🧩 謎題 ${info.ask[0]}/${info.ask[1]}</span>` : ''}
-        ${info.q && info.q.updated && group === 'active' ? `<span>上次 ${fmtDateKey(info.q.updated)}</span>` : ''}
-        ${info.q && info.q.doneDate ? `<span>完成於 ${fmtDateKey(info.q.doneDate)}</span>` : ''}
-      </div>
-      ${group !== 'locked' ? `<div class="quest-bar"><i style="width:${info.pct}%"></i></div>` : ''}
-      ${group === 'locked' ? `<div class="quest-lock">🔒 開放條件：${escapeHTML(when)}</div>` : ''}
-      ${info.targetHidden && group !== 'done' ? '<div class="quest-lock">🔍 下一個地點要靠線索推理</div>' : ''}
-      <div class="quest-actions"></div>`;
-
-    const actions = card.querySelector('.quest-actions');
-    const btn = (label, cls, fn) => {
-      const b = document.createElement('button');
-      b.className = 'story-btn ' + cls;
-      b.textContent = label;
-      b.addEventListener('click', fn);
-      actions.appendChild(b);
-    };
-    if (group === 'active') {
-      btn('▶ 繼續', 'primary', () => openStory(spot, v));
-    } else if (group === 'new') {
-      btn('▶ 開始', 'primary', () => openStory(spot, v));
-    } else if (group === 'done') {
-      btn('↻ 再玩一次', 'ghost', () => openStory(spot, v, { restart: true }));
-    }
-    if (info.target && group !== 'done' && group !== 'locked') {
-      btn(info.state === 'active' ? '🧭 前往下一個地點' : '🧭 前往起點', 'ghost', () => {
-        switchTab('gps');
-        setRadarTarget({ lat: info.target.lat, lng: info.target.lng, radius: info.target.radius,
-                         name: `${v.title}・${info.target.custom ? '任務地點' : spot.name}` });
-        if (radar.watchId == null) toggleRadar();
-        document.getElementById('tab-gps').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    }
-    if (group === 'active') {
-      btn('從頭開始', 'ghost', () => {
-        if (confirm(`要從頭開始「${v.title}」嗎？目前的進度會清除（已解開的謎題紀錄會保留）。`)) {
-          openStory(spot, v, { restart: true });
-        }
-      });
-    }
-    listEl.appendChild(card);
-  }
+  const entry = questShrineEntries().find(e => e.spot.id === spot.id);
+  el.replaceChildren(); el.hidden = !entry || entry.completed;
+  if (el.hidden) return;
+  const text = document.createElement('p'); text.textContent = entry.hasPuzzle ? '此神社有解謎任務，請到指定地點完成。' : '此神社有劇情可閱讀。';
+  const button = document.createElement('button'); button.type = 'button'; button.className = 'story-btn primary'; button.textContent = '前往解謎頁面';
+  button.addEventListener('click', () => { switchTab('quest'); openModal(spot); }); el.append(text, button);
 }
 
 window.onGameDataLoaded = async function () {
@@ -1628,6 +1567,7 @@ window.onGameDataLoaded = async function () {
   await storiesReady;
   renderGallery(); // 劇情標記
   // 首頁「迷走神界」入口：登入並載入玩家與劇情資料後直達解謎。
+  renderQuests();
   if (new URLSearchParams(location.search).get('tab') === 'quest') {
     switchTab('quest');
   }

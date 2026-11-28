@@ -33,14 +33,15 @@ document.getElementById('logout-btn').addEventListener('click', () => signOut(au
 
 // ── 監聽登入狀態 ──────────────────────────────
 onAuthStateChanged(auth, async (user) => {
+  Chat.clear();
+  document.getElementById('checkin-notice')?.close();
+  window._firebaseUser = null;
+  setTestModeUser(user);
+  document.getElementById('my-uid').textContent = user?.uid || '尚未登入';
+  document.getElementById('copy-my-uid').disabled = !user;
+  document.getElementById('copy-my-uid-status').textContent = '';
   if (!user) {
     window._firebaseUser = null;
-    window.taiwanChat = null;
-    window.stopShrineChatPlayer?.();
-    document.getElementById('taiwan-chat')?.close();
-    document.getElementById('chat-memory')?.close();
-    document.getElementById('chat-memory-notice')?.close();
-    document.getElementById('chat-chapters')?.close();
     document.getElementById('login-screen').style.display = 'flex';
     document.getElementById('main-app').style.display = 'none';
     return;
@@ -53,10 +54,10 @@ onAuthStateChanged(auth, async (user) => {
 
   // 從 Firestore 讀取該使用者的進度
   const snap = await getDoc(doc(db, 'users', user.uid));
+  if (auth.currentUser !== user) return;
   const data = snap.exists() ? snap.data() : {};
 
   window._firebaseUser   = user;
-  window.taiwanChat = data.taiwanChat || null;
   window.collected       = new Set((data.collected || []).map(Number));
   window.unlockedStories = new Map(Object.entries(data.stories || {}));
   window.items           = new Map(Object.entries(data.items || {}));
@@ -67,8 +68,9 @@ onAuthStateChanged(auth, async (user) => {
     Object.entries(data.aiStories || {}).map(([k, v]) => [k, deserializeAIStory(k, v)])
   );
 
+  await Chat.load(data);
+  if (auth.currentUser !== user) return;
   window.onGameDataLoaded();
-  if (window.taiwanChat?.player) window.startShrineChatPlayer?.();
 });
 
 // ── 儲存進度到 Firestore ──────────────────────
@@ -80,7 +82,8 @@ window.saveProgress = async function () {
 
   await setDoc(doc(db, 'users', user.uid), {
     collected: [...window.collected],
-    taiwanChat: window.taiwanChat || null,
+    chats: Chat.data(),
+    taiwanChat: null, // 新存檔使用 chats；清除舊欄位，避免重置後復活。
     stories:   Object.fromEntries(window.unlockedStories || []),
     items:     Object.fromEntries(window.items || []),
     solved:    [...(window.solved || [])],
@@ -90,3 +93,22 @@ window.saveProgress = async function () {
   }, { merge: true });
 };
 window.saveCollected = window.saveProgress; // 舊名稱相容
+
+// UID 查詢僅顯示目前登入者，不授予測試資格。
+document.getElementById('copy-my-uid').addEventListener('click', async () => {
+  const uid = auth.currentUser?.uid;
+  const status = document.getElementById('copy-my-uid-status');
+  if (!uid) { status.textContent = '請先登入。'; return; }
+  try {
+    await navigator.clipboard.writeText(uid);
+    status.textContent = auth.currentUser?.uid === uid ? '已複製 UID。' : '';
+  } catch {
+    if (auth.currentUser?.uid !== uid) return;
+    const range = document.createRange();
+    range.selectNodeContents(document.getElementById('my-uid'));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    status.textContent = '無法自動複製，請長按或手動複製上方 UID。';
+  }
+});

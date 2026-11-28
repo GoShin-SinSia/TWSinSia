@@ -1,5 +1,6 @@
 .modal-act:disabled { opacity: .48; cursor: default; box-shadow: none; }
 .modal-actions.quest-modal-actions { display: flex; justify-content: center; }
+.modal-actions.quest-modal-actions:not(:has(.modal-act:not([hidden]))) { display: none; }
 .quest-modal-actions .modal-act, .chat-entry-button { width: min(100%, 200px); }
 .chat-entry-button { display: block; margin-inline: auto; }
 .chat-save-error { color: var(--red-dark); font-size: 13px; margin-top: 10px; }
@@ -14,6 +15,7 @@
 .shrine-chat button { font: inherit; color: var(--ink-light); cursor: pointer; background: transparent; border: 0; padding: 6px; border-radius: 8px; }
 .shrine-chat button:focus-visible { outline: 2px solid var(--red-dark); outline-offset: 2px; }
 .shrine-chat .chat-return { border: 2px solid var(--red-dark); font-family: 'Noto Serif TC', serif; }
+.shrine-chat .chat-return:focus-visible { outline: none; }
 .chat-person { display: flex; gap: 10px; align-items: center; text-align: left; }
 .chat-avatar { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--gold-deep); background: #e7d7be; color: #8e7256; font-family: serif; flex-shrink: 0; }
 .chat-caption { display: block; font-size: 11px; color: #927b66; margin-top: 4px; }
@@ -106,7 +108,9 @@
 .chat-blackout { position: fixed; inset: 0; margin: 0; padding: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; border-radius: 0; outline: 0; background: #000; color: #000; cursor: none; overflow: hidden; }
 .chat-blackout::backdrop { background: #000; }
 
-#chat-memory-notice .chat-action { margin-top: 25px; }
+[data-chat-reward-notice] { padding-block: 40px; }
+[data-chat-reward-notice] p { margin: 0 0 28px; }
+[data-chat-reward-notice] button { padding: 6px 12px; }
 
 /* 加藤關注的站內文章：2-hint 至 3-hint 之間可見。 */
 .shrine-chat .profile-followed-article { display: flex; align-items: center; gap: 12px; width: 100%; padding: 16px 12px; text-align: left; border: 1px solid #d9bea6; background: #fffaf3; }
@@ -151,7 +155,7 @@
 .profile-tour-photo figcaption { margin-top: 12px; }
 
 .shrine-chat .chat-profile-photo-link { padding: 0; border: 0; background: none; color: #927b66; font-size: 13px; line-height: 1.8; text-decoration: underline; text-underline-offset: 3px; }
-.chat-photo-view { flex: 1; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 12px; background: #241c18; overflow: hidden; }
+.chat-photo-view { flex: 1; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 12px; background: var(--chat-photo-background, #ffffff); overflow: hidden; }
 .chat-photo-view .chat-profile-photo { display: block; width: 100%; height: 100%; min-height: 0; overflow: hidden; }
 
 .chat-photo-screen .chat-header > span { min-width: 0; overflow-wrap: anywhere; text-align: center; }
@@ -159,8 +163,22 @@
 .chat-photo-screen { position: relative; }
 .chat-photo-view .chat-profile-photo { touch-action: none; cursor: grab; user-select: none; }
 .chat-photo-view .chat-profile-photo:active { cursor: grabbing; }
-.chat-photo-controls { display: flex; justify-content: center; gap: 12px; padding: 10px; background: #241c18; }
+.chat-photo-controls { display: flex; justify-content: center; gap: 12px; padding: 10px; background: var(--chat-photo-background, #ffffff); }
 .shrine-chat .chat-photo-controls button { background: #f5e9d4; color: #513b39; padding: 8px 16px; }
 .chat-profile-photo-link { max-width: 100%; white-space: nowrap; }
 
 .shrine-chat .chat-profile-photo-link { box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; overflow: hidden; text-align: left; }
+
+.chat-profile-header { display: grid; grid-template-columns: 1fr auto 1fr; font-family: 'Noto Serif TC', serif; }
+.chat-profile-header > span { text-align: center; }
+.shrine-chat .chat-profile-header [data-chat-back] { justify-self: start; border: 1px solid var(--gold-deep); padding: 8px 12px; font-family: 'Noto Serif TC', serif; }
+
+[data-article-body] { display: contents; }
+[data-article-body] > p { margin: 22px 0; }
+
+.shrine-chat .chat-profile-photo-link[hidden] { display: none; }
+
+.chat-photo-view { position: relative; }
+.chat-photo-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; color: #513b39; background: #ffffff; }
+.chat-photo-loading[hidden] { display: none; }
+.chat-photo-controls button:disabled { opacity: .45; cursor: default; }

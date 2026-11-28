@@ -16,7 +16,6 @@
 const IMAGE_CREDITS = {};
 let _creditsReady;
 const creditsReady = new Promise(r => { _creditsReady = r; });
-const SHOW_MISSING_CREDIT = new URLSearchParams(location.search).has('debug');
 
 function normImgPath(p) {
   return String(p || '').trim().replace(/^\.?\//, '').split('?')[0];
@@ -72,7 +71,7 @@ function renderCredit(el, path) {
   el.innerHTML = '';
   el.classList.toggle('credit-missing', !c);
   if (!c) {
-    el.textContent = SHOW_MISSING_CREDIT && path ? '⚠ 出處待補：' + normImgPath(path) : '';
+    el.textContent = (typeof isTestMode === 'function' && isTestMode()) && path ? '⚠ 出處待補：' + normImgPath(path) : '';
     return;
   }
   el.append('📷 ' + c.text);
