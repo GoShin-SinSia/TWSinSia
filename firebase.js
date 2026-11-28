@@ -34,6 +34,8 @@ document.getElementById('logout-btn').addEventListener('click', () => signOut(au
 // ── 監聽登入狀態 ──────────────────────────────
 onAuthStateChanged(auth, async (user) => {
   Chat.clear();
+  document.getElementById('quest-trailer')?.close();
+  window.seenTrailers = new Set();
   document.getElementById('checkin-notice')?.close();
   window._firebaseUser = null;
   setTestModeUser(user);
@@ -59,6 +61,7 @@ onAuthStateChanged(auth, async (user) => {
 
   window._firebaseUser   = user;
   window.collected       = new Set((data.collected || []).map(Number));
+  window.seenTrailers    = new Set(data.seenTrailers || []);
   window.unlockedStories = new Map(Object.entries(data.stories || {}));
   window.items           = new Map(Object.entries(data.items || {}));
   window.solved          = new Set(data.solved || []);
@@ -82,6 +85,7 @@ window.saveProgress = async function () {
 
   await setDoc(doc(db, 'users', user.uid), {
     collected: [...window.collected],
+    seenTrailers: [...(window.seenTrailers || [])],
     chats: Chat.data(),
     taiwanChat: null, // 新存檔使用 chats；清除舊欄位，避免重置後復活。
     stories:   Object.fromEntries(window.unlockedStories || []),

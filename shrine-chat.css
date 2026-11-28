@@ -108,9 +108,9 @@
 .chat-blackout { position: fixed; inset: 0; margin: 0; padding: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; border-radius: 0; outline: 0; background: #000; color: #000; cursor: none; overflow: hidden; }
 .chat-blackout::backdrop { background: #000; }
 
-[data-chat-reward-notice] { padding-block: 40px; }
-[data-chat-reward-notice] p { margin: 0 0 28px; }
-[data-chat-reward-notice] button { padding: 6px 12px; }
+:is([data-chat-reward-notice], [data-chat-start-notice]) { padding-block: 40px; }
+:is([data-chat-reward-notice], [data-chat-start-notice]) p { margin: 0 0 28px; }
+:is([data-chat-reward-notice], [data-chat-start-notice]) button { padding: 6px 12px; }
 
 /* 加藤關注的站內文章：2-hint 至 3-hint 之間可見。 */
 .shrine-chat .profile-followed-article { display: flex; align-items: center; gap: 12px; width: 100%; padding: 16px 12px; text-align: left; border: 1px solid #d9bea6; background: #fffaf3; }

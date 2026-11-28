@@ -2,7 +2,7 @@
 Chat.register({
   id: 'taiwan', spotId: 301, title: '臺灣神宮', legacyKey: 'taiwanChat',
   maintenance: true,
-  profileFile: 'stories/台灣神宮/profiles.json', initialProfile: 'initial',
+  profileFile: 'characters/kaito/profiles.json', initialProfile: 'initial',
   reward: { name: '回憶', image: 'stories/台灣神宮/memory.png', caption: '你拯救了一個彌留中的靈魂' },
   stages: [
     { // 第一階段：尋找狛犬。

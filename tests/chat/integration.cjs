@@ -65,7 +65,14 @@ async function poll(page,fn){for(let i=0;i<500;i++){if(await page.evaluate(fn))r
  assert.equal(await page.evaluate(()=>isTestMode()),false);
  assert.equal(await page.locator('dialog[open]').count(),0);
  await page.evaluate(()=>{switchTab('quest');openModal(SPOTS.find(s=>s.id===301))});
- assert(await page.getByRole('button',{name:'維修中，等待重新開放',exact:true}).isDisabled());
+ assert(await page.locator('#modal-stories').getByRole('button',{name:'預告',exact:true}).isEnabled());
+ await page.locator('#modal-stories').getByRole('button',{name:'預告',exact:true}).click();
+ assert.equal(await page.locator('#quest-trailer iframe').getAttribute('src'),'https://www.youtube-nocookie.com/embed/yK5kPbrOa1I?rel=0');
+ assert.equal(await page.locator('#quest-shrine-grid .quest-trailer-button').count(),0);
+ assert(await page.evaluate(()=>seenTrailers.has('taiwan-teaser-v1')));
+ await page.locator('#quest-trailer .modal-close').click();
+ assert.equal(await page.locator('#quest-trailer iframe').count(),0);
+ assert(await page.locator('#modal-stories').getByRole('button',{name:'預告',exact:true}).isEnabled());
  assert.equal(await page.evaluate(()=>Chat.isAvailable('taiwan')),false);
  assert((await page.locator('#quest-shrine-grid').innerText()).includes('維修中'));
  await page.evaluate(()=>{Chat.state('taiwan').player.completed=true;renderQuests();renderBag()});
@@ -76,7 +83,7 @@ async function poll(page,fn){for(let i=0;i<500;i++){if(await page.evaluate(fn))r
  assert.equal(await page.evaluate(()=>Chat.completeTask({cheat:true})),false);
  // Development stays visible but is excluded from both progress totals in either mode.
  await page.evaluate(()=>{Chat.session('taiwan').config.development=true;switchTab('quest');renderQuests();renderBag();openModal(SPOTS.find(s=>s.id===301))});
- assert(await page.getByRole('button',{name:'開發中，就要開放了',exact:true}).isDisabled());
+ assert(await page.locator('#modal-stories').getByRole('button',{name:'預告',exact:true}).isEnabled());
  assert.equal(await page.locator('#quest-summary').innerText(),'已完成 0／1 座');
  assert.equal(await page.locator('#bag-stats > div').nth(1).locator('strong').innerText(),'0');
  assert.equal(await page.locator('#quest-shrine-grid .is-development').count(),2);

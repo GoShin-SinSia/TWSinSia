@@ -1,6 +1,7 @@
 // 新增或移除 UID 後更新網站即可變更測試名單。此處為前端介面控制。
 const TESTER_UIDS = new Set([
   '1pI1VKmggjObiF91VeWahkq4Mwn2', // 專案作者
+  'zTj71r39hxTeb2Goq0KzUhbcDcC3',
 ]);
 let testModeUser = null;
 let testModeEnabled = false;

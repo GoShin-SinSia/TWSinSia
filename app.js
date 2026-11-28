@@ -194,6 +194,12 @@ function createShrineCard(spot, options = {}) {
     card.classList.toggle('is-development', !!quest.blocked && !!quest.development);
     const badge = card.querySelector('.stamp-badge'); badge.textContent = ok ? '✓' : !quest.accessible ? '🔒' : quest.started ? '⋯' : '○';
     const state = document.createElement('div'); state.className = 'quest-shrine-status'; state.textContent = `${quest.label}${quest.hasPuzzle ? '' : ' · 劇情'}`; card.appendChild(state);
+    if (quest.trailer && !window.seenTrailers?.has(quest.trailer.id)) {
+      const trailer = document.createElement('button'); trailer.type = 'button'; trailer.className = 'quest-trailer-button'; trailer.textContent = '預告';
+      trailer.addEventListener('click', event => { event.stopPropagation(); openQuestTrailer(quest); });
+      trailer.addEventListener('keydown', event => event.stopPropagation());
+      card.appendChild(trailer);
+    }
   }
   card.addEventListener('click', () => openModal(spot));
   card.addEventListener('keydown', (e) => {

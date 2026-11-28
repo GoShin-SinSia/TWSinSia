@@ -6,6 +6,7 @@ const STORY_COLLECTION_COMPLETION = {
 // 尚未接上劇本的關卡也能先共用圖鑑資料，顯示開發狀態。
 const QUEST_SHRINE_SETTINGS = {
   105: { development: true }, // 岡山神社
+  301: { trailer: { id: 'taiwan-teaser-v1', videoId: 'yK5kPbrOa1I' } },
 };
 function questShrineEntries() {
   return [...SPOTS].sort((a, b) => a.id - b.id).flatMap(spot => {
@@ -20,11 +21,11 @@ function questShrineEntries() {
     const completed = chat ? !!chat.state?.player?.completed
       : collection ? collection.every(key => window.unlockedStories.has(`${spot.id}:${key}`))
       : puzzles.length > 0 && records.every(q => q?.status === 'done' || !!q?.doneDate);
-    const accessible = window.collected.has(spot.id) || started;
+    const accessible = window.collected.has(spot.id) || started || !!chat?.state?.unlocked;
     const development = !!(settings?.development ?? chat?.config.development);
     const maintenance = !!(settings?.maintenance ?? chat?.config.maintenance) && !development;
     const blocked = (maintenance || development) && !isTestMode();
-    return [{ spot, chat, variants, puzzles, started, completed, accessible, maintenance, development, blocked, counted: !development,
+    return [{ spot, chat, variants, puzzles, started, completed, accessible, maintenance, development, blocked, counted: !development, trailer: settings?.trailer,
       label: blocked ? development ? '開發中' : '維修中' : completed ? '已完成' : !accessible ? '未解鎖' : started ? '進行中' : '未開始',
       hasPuzzle: !!chat || !!settings || puzzles.length > 0 }];
   });
@@ -58,13 +59,28 @@ function renderQuestDetails(box, spot) {
   if (!entry) { box.textContent = '此神社的解謎尚未開放。'; return; }
   if (entry.blocked) {
     const button = document.createElement('button'); button.type = 'button'; button.className = 'modal-act primary';
-    button.textContent = entry.development ? '開發中，就要開放了' : '維修中，等待重新開放'; button.disabled = true; box.appendChild(button); return;
+    button.textContent = entry.trailer ? '預告' : entry.development ? '開發中，就要開放了' : '維修中，等待重新開放';
+    button.disabled = !entry.trailer;
+    if (entry.trailer) {
+      button.classList.add('quest-trailer-info');
+      button.addEventListener('click', () => openQuestTrailer(entry));
+    }
+    box.appendChild(button); return;
   }
   if (!entry.accessible) {
     const note = document.createElement('p'); note.className = 'modal-story-hint';
     note.textContent = '請先到此神社打卡一次，即可解鎖。已集過章後不需重複打卡。'; box.appendChild(note); return;
   }
-  if (entry.chat) { entry.chat.renderEntry(box); return; }
+  if (entry.trailer) {
+    const trailer = document.createElement('button'); trailer.type = 'button'; trailer.className = 'modal-act primary quest-trailer-button quest-trailer-info'; trailer.textContent = '預告';
+    trailer.addEventListener('click', () => openQuestTrailer(entry)); box.appendChild(trailer);
+  }
+  if (entry.chat) {
+    const trailerButton = box.querySelector('.quest-trailer-button');
+    entry.chat.renderEntry(box);
+    if (trailerButton) box.appendChild(trailerButton);
+    return;
+  }
   if (!entry.variants.length) { box.textContent = '劇情內容準備中。'; return; }
   for (const v of entry.variants) {
     const puzzle = isQuestVariant(v), allowed = questVariantAccessible(spot, v);

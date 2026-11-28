@@ -12,7 +12,7 @@ const Chat = (() => {
     session(id) { return sessions.get(id); },
     entries() { return [...sessions.values()]; },
     isAvailable(id) { const s = sessions.get(id); return !!s && (!(s.config.maintenance || s.config.development) || isTestMode()); },
-    canStart(id) { const s = sessions.get(id); return this.isAvailable(id) && (!!s.state?.started || !!window.collected?.has(s.config.spotId)); },
+    canStart(id) { const s = sessions.get(id); return this.isAvailable(id) && (!!s.state?.started || !!s.state?.unlocked || !!window.collected?.has(s.config.spotId)); },
     forSpot(spotId) { return [...sessions.values()].find(s => s.config.spotId === spotId); },
     state(id) { return states[id] || null; },
     setState(id, state) { states[id] = state; },

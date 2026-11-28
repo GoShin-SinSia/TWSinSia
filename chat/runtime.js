@@ -5,6 +5,7 @@
 function createChatRuntime(config) {
   const dialogId = `chat-${config.id}`, dialogSelector = `#${dialogId}`;
   const noticeId = `${dialogId}-notice`, rewardId = `${dialogId}-reward`;
+  const startNoticeId = `${dialogId}-start-notice`;
   const chaptersId = `${dialogId}-chapters`, blackoutId = `${dialogId}-blackout`;
   const stateRef = { get state() { return Chat.state(config.id); }, set state(value) { Chat.setState(config.id, value); } };
   let chatStateSaving = false;
@@ -674,14 +675,24 @@ function renderChatEntry(box) {
   box.appendChild(button);
 }
 
-function ensureChat(button) {
+async function ensureChat(button) {
   if (!Chat.canStart(config.id)) return;
   // 已建立時沿用原狀態，不覆寫聊天室或重複新增行囊入口。
   if (stateRef.state?.started) {
     if (typeof closeModal === 'function') closeModal();
     return openChat();
   }
-  return changeChat({ version: 1, started: true, startedAt: new Date().toISOString() }, button);
+  const next = { version: 1, started: true, startedAt: new Date().toISOString() };
+  const saved = await changeChat(next, button);
+  if (!saved || stateRef.state !== next) return;
+  document.getElementById(startNoticeId)?.close();
+  const dialog = document.createElement('dialog'); dialog.id = startNoticeId; dialog.className = 'chat-memory-dialog';
+  dialog.dataset.chatStartNotice = config.id;
+  dialog.setAttribute('aria-label', '聊天室已建立');
+  const text = document.createElement('p'); text.textContent = '請到行囊裡打開聊天室，開始解謎。';
+  dialog.append(text, chatAction('知道了', () => dialog.close()));
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.appendChild(dialog); dialog.showModal();
 }
 
 async function changeChat(next, button) {
@@ -852,8 +863,8 @@ function openChatChapterMenu() {
     dialog.setAttribute('aria-label', '測試章節選擇');
     dialog.innerHTML = '<h2>測試章節選擇</h2><p>跳章會取代目前劇情進度，清除後續進度與「回憶」。一般集章及其他道具會保留。</p><div class="chat-chapter-buttons"></div><p class="chat-chapter-status" role="status"></p>';
     const choices = dialog.querySelector('.chat-chapter-buttons');
-    ['重置／' + config.stages[0].label, ...config.stages.slice(1).map(s => s.label), '完結'].forEach((label, index) => {
-      const button = chatAction(label, () => selectChatChapter(index + 1, dialog));
+    ['重置', ...config.stages.map(s => s.label), '完結'].forEach((label, index) => {
+      const button = chatAction(label, () => selectChatChapter(index, dialog));
       choices.appendChild(button);
     });
     dialog.appendChild(chatAction('取消', () => { if (!chatChapterBusy) dialog.close(); }));
@@ -865,7 +876,7 @@ function openChatChapterMenu() {
 }
 
 async function selectChatChapter(chapter, dialog) {
-  if (!isTestMode() || chatChapterBusy || chatStateSaving || (!Number.isInteger(chapter) || chapter < 1 || chapter > config.stages.length + 1)) return;
+  if (!isTestMode() || chatChapterBusy || chatStateSaving || (!Number.isInteger(chapter) || chapter < 0 || chapter > config.stages.length + 1)) return;
   chatChapterBusy = true;
   const owner = window._firebaseUser;
   const buttons = dialog.querySelectorAll('button');
@@ -873,12 +884,12 @@ async function selectChatChapter(chapter, dialog) {
   const status = dialog.querySelector('.chat-chapter-status');
   status.textContent = '準備章節中…';
   try {
-    const next = chapter === 1 ? null : await buildChapterState(chapter);
+    const next = chapter === 0 ? null : chapter === 1 ? { version: 3, unlocked: true, started: false } : await buildChapterState(chapter);
     if (!owner || owner !== window._firebaseUser) throw new Error('登入狀態已變更，請重新開啟選單');
     const saved = await changeChat(next, document.createElement('button'));
     if (!saved) throw new Error('未能儲存，原進度已保留，請重試');
     dialog.close();
-    if (next) await startChat();
+    if (next?.started) await startChat();
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -1102,7 +1113,7 @@ return {
   start: startChat, stop: stopChat, open: openChat, renderEntry: renderChatEntry,
   chapters: openChatChapterMenu, target: activeChatTaskTarget, completeTask: completeChatTask,
   appendReward: appendChatMemoryItem, renderList: renderChatList,
-  close() { for (const id of [dialogId, noticeId, rewardId, chaptersId, blackoutId]) document.getElementById(id)?.close(); },
+  close() { for (const id of [dialogId, noticeId, startNoticeId, rewardId, chaptersId, blackoutId]) document.getElementById(id)?.close(); },
   refreshTestMode() {
     if (!isTestMode()) document.getElementById(chaptersId)?.close();
     if (!Chat.isAvailable(config.id)) { stopChat(); document.getElementById(dialogId)?.close(); }

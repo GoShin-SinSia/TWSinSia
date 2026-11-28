@@ -4,8 +4,8 @@
 
 - `scenario.js`：四階段各自的 CSV、任務、章中事件、hint 時的個人頁更新與結局處理。
 - `台灣神宮1.csv`～`台灣神宮4.csv`：逐列對話與演出。前三章以 `hint` 結束，第四章以 `43,end,,,,` 結束。
-- `profiles.json`：初始、2-hint、3-hint 的個人頁資料；文章順序、作者、照片及初始取景。
-- `articles/*.html`：六篇文章正文，不包含外層返回、作者、點讚版型。
+- `characters/kaito/profiles.json`：初始、2-hint、3-hint 的個人頁資料；文章順序、作者、照片及初始取景。
+- `characters/kaito/articles/*.html`：六篇文章正文，不包含外層返回、作者、點讚版型。
 - 共用系統：`chat/registry.js`（關卡登錄與主遊戲接線）、`chat/runtime.js`（播放、介面、事件）、`chat/profile.js`（個人頁與文章）。樣式沿用 `shrine-chat.css`。
 
 ## 四階段
