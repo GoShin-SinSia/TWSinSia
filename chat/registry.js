@@ -9,6 +9,14 @@ const Chat = (() => {
       if (!/^[a-z0-9-]+$/.test(config.id) || sessions.has(config.id) || !config.stages?.length) throw new Error('聊天室 ID 重複或設定不完整');
       sessions.set(config.id, createChatRuntime(config));
     },
+    renderAvatar(element, config) {
+      element.replaceChildren();
+      if (!config.avatar) return;
+      const image = document.createElement('img');
+      image.src = config.avatar;
+      image.alt = '';
+      element.appendChild(image);
+    },
     session(id) { return sessions.get(id); },
     entries() { return [...sessions.values()]; },
     isAvailable(id) { const s = sessions.get(id); return !!s && (!(s.config.maintenance || s.config.development) || isTestMode()); },
@@ -40,12 +48,16 @@ const Chat = (() => {
     closeViews() { for (const s of sessions.values()) s.close(); },
     renderList(container) {
       container.replaceChildren();
-      for (const s of sessions.values()) {
+      // 舊存檔缺少建立時間時排在前面；同時建立則保留原有順序。
+      const conversations = this.entries().sort((a, b) =>
+        (Date.parse(a.state?.startedAt) || 0) - (Date.parse(b.state?.startedAt) || 0));
+      for (const s of conversations) {
         const p = s.state?.player;
         if (!this.isAvailable(s.config.id) || !s.state?.started || !p?.messages?.length || p.removed) continue;
         const row = document.createElement('button');
         row.type = 'button'; row.className = 'chat-conversation';
         row.innerHTML = '<span class="chat-avatar" aria-hidden="true"></span><span class="chat-conversation-name"></span><span class="chat-new-message"></span><span class="chat-conversation-shrine"></span>';
+        this.renderAvatar(row.querySelector('.chat-avatar'), s.config);
         row.querySelector('.chat-conversation-name').textContent = p.nickname || '';
         row.querySelector('.chat-new-message').textContent = p.unread ? '你有新消息' : '';
         row.querySelector('.chat-conversation-shrine').textContent = s.config.title;
@@ -59,9 +71,12 @@ const Chat = (() => {
     appendBag(list) {
       if (this.entries().some(s => s.state?.started)) {
         const item = document.createElement('button'); item.type = 'button'; item.className = 'bag-item chat-bag-item';
+        item.dataset.bagKey = 'chat';
         item.innerHTML = '<span class="bag-icon" aria-hidden="true">✉</span><span class="bag-body"><span class="bag-name">聊天室<span class="chat-item-arrow" aria-hidden="true">›</span></span><span class="bag-desc">點擊查看所有對話</span></span>';
         item.addEventListener('click', () => {
-          const session = this.entries().find(s => s.state?.player?.removed && !s.state.player.completed) || this.entries().find(s => s.state?.started);
+          const available = this.entries().filter(s => s.state?.started && this.isAvailable(s.config.id));
+          const session = available.find(s => s.state.player?.removed && !s.state.player.completed)
+            || available[0] || this.entries().find(s => s.state?.started);
           session?.open();
         }); list.appendChild(item);
       }
@@ -78,8 +93,9 @@ const Chat = (() => {
     updateCheatButton() {
       const button = document.getElementById('chat-task-cheat'); if (!button) return;
       const selected = this.selectedTask();
-      button.hidden = !isTestMode() || !selected;
-      button.disabled = !!selected?.session.busy;
+      button.hidden = !isTestMode();
+      const spot = typeof resolveRadarTarget === 'function' ? resolveRadarTarget()?.spot : null;
+      button.disabled = selected ? !!selected.session.busy : !spot || checkInBusy;
     },
     completeTask(options) { return this.selectedTask()?.session.completeTask(options) || Promise.resolve(false); },
     refreshRadar() { if (typeof fillRadarTargets === 'function') { fillRadarTargets(); drawRadar(); } },

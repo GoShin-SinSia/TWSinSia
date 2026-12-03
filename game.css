@@ -808,6 +808,6 @@
 .quest-detail h3 { font-family: 'Noto Serif TC', serif; margin: 0; }
 .checkin-notice { box-sizing: border-box; margin: auto; width: min(440px, calc(100% - 32px)); padding: 26px; border: 1px solid var(--gold-deep); border-radius: 18px; background: var(--cream); color: var(--ink); text-align: center; }
 .checkin-notice::backdrop { background: #28160dbb; }
-.checkin-notice h2 { font-family: 'Noto Serif TC', serif; }
-.checkin-notice p { line-height: 1.8; }
-.checkin-notice button { padding: 10px 24px; border: 1px solid var(--gold-deep); border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.checkin-notice h2 { margin: 0 0 18px; font-family: 'Noto Serif TC', serif; }
+.checkin-notice p { margin: 0; line-height: 1.8; }
+.checkin-notice button { margin-top: 28px; padding: 10px 24px; border: 1px solid var(--gold-deep); border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; }

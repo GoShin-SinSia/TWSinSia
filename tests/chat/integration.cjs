@@ -33,6 +33,32 @@ async function poll(page,fn){for(let i=0;i<500;i++){if(await page.evaluate(fn))r
  assert(await page.locator('#toggle-test-mode').isVisible());
  assert.equal(await page.evaluate(()=>isTestMode()),false);
  await page.locator('#toggle-test-mode').click();
+ await page.evaluate(()=>{window.collected.add(101);openModal(SPOTS.find(s=>s.id===101));});
+ async function inariChoice(label){
+   await page.getByRole('button',{name:'重置劇情',exact:true}).click();
+   await page.getByRole('button',{name:label,exact:true}).click();
+   await page.waitForSelector('#inari-story-test-menu',{state:'detached'});
+ }
+ await inariChoice('清空解鎖紀錄');
+ assert.equal(await page.evaluate(()=>[...window.unlockedStories.keys()].filter(k=>k.startsWith('101:')).length),0);
+ await inariChoice('15號開啟');
+ assert.equal(await page.evaluate(()=>window.unlockedStories.has('101:reisai-15')),true);
+ assert.equal(await page.evaluate(()=>window.unlockedStories.has('101:senza-25')),false);
+ await inariChoice('25號開啟');
+ assert.equal(await page.evaluate(()=>STORY_COLLECTION_COMPLETION[101].every(id=>window.unlockedStories.has('101:'+id))),true);
+ await inariChoice('清空解鎖紀錄');
+ assert.equal(await page.evaluate(()=>STORY_COLLECTION_COMPLETION[101].some(id=>window.unlockedStories.has('101:'+id))),false);
+ assert.equal(await page.evaluate(()=>window.collected.has(101)),true);
+ await page.evaluate(()=>closeModal());
+ await page.evaluate(()=>{switchTab('gps');window.collected.delete(101);setRadarTarget(101);});
+ assert(await page.locator('#chat-task-cheat').isVisible());
+ assert(await page.locator('#chat-task-cheat').isEnabled());
+ await page.locator('#chat-task-cheat').click();
+ await page.waitForSelector('#checkin-notice[open]');
+ assert.equal(await page.evaluate(()=>window.collected.has(101)),true);
+ await page.locator('#checkin-notice button').click();
+ await poll(page,()=>!checkInBusy);
+ await page.evaluate(()=>{closeStory();switchTab('quest');});
  await poll(page,()=>Chat.state('taiwan')?.player?.profile==='relics');
  await page.evaluate(()=>openModal(SPOTS.find(s=>s.id===301)));
  assert(await page.getByRole('button',{name:'重置劇情',exact:true}).isVisible());
@@ -64,6 +90,15 @@ async function poll(page,fn){for(let i=0;i<500;i++){if(await page.evaluate(fn))r
  assert(await page.locator('#toggle-test-mode').isHidden());
  assert.equal(await page.evaluate(()=>isTestMode()),false);
  assert.equal(await page.locator('dialog[open]').count(),0);
+ // The bag's shared list opens even when its only saved shrine is unavailable.
+ await page.evaluate(()=>switchTab('bag'));
+ await page.getByRole('button',{name:/聊天室.*點擊查看所有對話/}).click();
+ assert(await page.locator('#chat-taiwan [data-screen=list]').isVisible());
+ assert.equal(await page.locator('#chat-taiwan .chat-conversation').count(),0);
+ assert(await page.locator('#chat-taiwan [data-screen=chat]').isHidden());
+ await page.evaluate(()=>Chat.session('taiwan').open(true));
+ assert(await page.locator('#chat-taiwan [data-screen=chat]').isHidden());
+ await page.locator('#chat-taiwan [data-chat-close]').first().click();
  await page.evaluate(()=>{switchTab('quest');openModal(SPOTS.find(s=>s.id===301))});
  assert(await page.locator('#modal-stories').getByRole('button',{name:'預告',exact:true}).isEnabled());
  await page.locator('#modal-stories').getByRole('button',{name:'預告',exact:true}).click();
@@ -71,6 +106,7 @@ async function poll(page,fn){for(let i=0;i<500;i++){if(await page.evaluate(fn))r
  assert.equal(await page.locator('#quest-shrine-grid .quest-trailer-button').count(),0);
  assert(await page.evaluate(()=>seenTrailers.has('taiwan-teaser-v1')));
  await page.locator('#quest-trailer .modal-close').click();
+ await poll(page,()=>!document.querySelector('#quest-trailer iframe'));
  assert.equal(await page.locator('#quest-trailer iframe').count(),0);
  assert(await page.locator('#modal-stories').getByRole('button',{name:'預告',exact:true}).isEnabled());
  assert.equal(await page.evaluate(()=>Chat.isAvailable('taiwan')),false);
@@ -129,7 +165,7 @@ async function poll(page,fn){for(let i=0;i<500;i++){if(await page.evaluate(fn))r
  assert.equal(await page.locator('#quest-shrine-grid .is-collected').count(),1);
  await page.evaluate(()=>{window.noticeTest=showCheckInNotice(SPOTS.find(s=>s.id===301))});
  assert(!(await page.locator('#checkin-notice').innerText()).includes('已解鎖'));
- await page.getByRole('button',{name:'知道了',exact:true}).click();await page.evaluate(()=>noticeTest);
+ await page.locator('#checkin-notice').getByRole('button',{name:'知道了',exact:true}).click();await page.evaluate(()=>noticeTest);
 
  // Inari completes only with the three exact unlocked story IDs, regardless of extra stories.
  await page.evaluate(()=>{Chat.clear();collected.add(101);unlockedStories.clear();unlockedStories.set('101:unrelated','2026-11-28');renderQuests()});
@@ -177,6 +213,25 @@ async function poll(page,fn){for(let i=0;i<500;i++){if(await page.evaluate(fn))r
  await page.evaluate(()=>testAuthSwitch(null));
  await page.evaluate(()=>pendingCheck);assert.equal(await page.evaluate(()=>storyState),null);
 
+ assert.deepEqual(await page.evaluate(()=>Chat.data()),{});
+ // Bag acquisition order survives Firestore object field reordering.
+ await page.evaluate(()=>{window.firebaseTestData={items:{'舊道具乙':{date:'2026-11-29'},'舊道具甲':{date:'2026-11-28'}}};return testAuthSwitch('bag-order-user')});
+ await poll(page,()=>window._firebaseUser?.uid==='bag-order-user'&&window.items.has('舊道具甲'));
+ await page.evaluate(()=>switchTab('bag'));
+ const names=()=>page.locator('#bag-list .bag-name').allTextContents();
+ assert.deepEqual(await names(),['舊道具甲','舊道具乙']);
+ await page.evaluate(()=>{items.set('先拿道具',{acquiredAt:'2026-11-30T00:00:00Z'});renderBag();Chat.setState('okayama',{started:true,startedAt:'2026-11-30T01:00:00Z',player:{stage:1,index:0,profile:'initial',messages:[],tasks:{},gate:false,unread:false,dueAt:0,typingAt:0}});renderBag();items.set('後拿道具',{acquiredAt:'2026-11-30T02:00:00Z'});renderBag();Chat.setState('taiwan',{started:true,startedAt:'2026-11-30T03:00:00Z',player:{stage:1,index:0,profile:'initial',messages:[],tasks:{},gate:false,unread:false,dueAt:0,typingAt:0,memory:true,memoryAcquiredAt:'2026-11-30T04:00:00Z'}});renderBag()});
+ const expected=['舊道具甲','舊道具乙','先拿道具','聊天室›','後拿道具','回憶'];
+ assert.deepEqual(await names(),expected);
+ await page.evaluate(async()=>{await saveProgress();const saved=structuredClone(firebaseWrites.at(-1).data);saved.items=Object.fromEntries(Object.entries(saved.items).reverse());window.firebaseTestData=saved;await testAuthSwitch('reloaded-user')});
+ await poll(page,()=>window._firebaseUser?.uid==='reloaded-user'&&window.items.has('後拿道具'));
+ await page.evaluate(()=>{switchTab('bag');renderBag()});
+ assert.deepEqual(await names(),expected);
+ assert.equal(await page.evaluate(()=>firebaseWrites.at(-1).data.bagOrder.length),6);
+ await page.evaluate(()=>{items.delete('先拿道具');renderBag();items.set('先拿道具',{acquiredAt:new Date().toISOString()});renderBag()});
+ assert.equal((await names()).at(-1),'先拿道具');
+ console.log('PASS: bag acquisition order, chat/reward interleaving, saved order after field reordering and account reload');
+ await page.evaluate(()=>testAuthSwitch(null));
  assert.deepEqual(await page.evaluate(()=>Chat.data()),{});
  assert.deepEqual(errors,[]);
  console.log('PASS: actual card.html + firebase.js login/migration, Firestore new format, quest entry, radar cheat, bag/profile, ordinary account, logout');

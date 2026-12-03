@@ -32,8 +32,11 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   const saved=await page.evaluate(()=>Chat.data());await load({chats:saved});await openPhoto();
   assert(await loading.isHidden());assert.equal(await color(),'rgb(255, 255, 255)');
   assert((await view.getAttribute('viewBox')).split(' ').map(Number)[3]>=1024);
+  // Immediate reset/reopen also covers a queued close event arriving during the new decode.
   // New/reset progress has no first-view flag and gets the full effect again.
-  await load();await openPhoto();assert(await loading.isVisible());assert.equal(await seen(),false);
+  await load();await openPhoto();
+  await poll(page,()=>document.querySelector('[data-screen="profile-photo"]').dataset.photoReady==='true');
+  assert(await loading.isVisible());assert.equal(await seen(),false);
  }
  // A failed decode never consumes the first reveal; retry still waits three seconds.
  assert.deepEqual(errors,[]);await page.close();({page,errors}=await harness(browser));loading=page.locator('#chat-taiwan .chat-photo-loading');view=page.locator('#chat-taiwan .chat-profile-photo');

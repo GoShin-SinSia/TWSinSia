@@ -33,9 +33,12 @@ document.getElementById('logout-btn').addEventListener('click', () => signOut(au
 
 // ── 監聽登入狀態 ──────────────────────────────
 onAuthStateChanged(auth, async (user) => {
+  window.GoShinRadar?.close();
+  window.GoShinChecklist?.close();
   Chat.clear();
   document.getElementById('quest-trailer')?.close();
   window.seenTrailers = new Set();
+  window.bagOrder = [];
   document.getElementById('checkin-notice')?.close();
   window._firebaseUser = null;
   setTestModeUser(user);
@@ -64,6 +67,7 @@ onAuthStateChanged(auth, async (user) => {
   window.seenTrailers    = new Set(data.seenTrailers || []);
   window.unlockedStories = new Map(Object.entries(data.stories || {}));
   window.items           = new Map(Object.entries(data.items || {}));
+  window.bagOrder = Array.isArray(data.bagOrder) ? data.bagOrder.filter(key => typeof key === 'string') : [];
   window.solved          = new Set(data.solved || []);
   window.earnedBadges    = new Map(Object.entries(data.badges || {}));
   window.quests          = new Map(Object.entries(data.quests || {}));
@@ -90,6 +94,7 @@ window.saveProgress = async function () {
     taiwanChat: null, // 新存檔使用 chats；清除舊欄位，避免重置後復活。
     stories:   Object.fromEntries(window.unlockedStories || []),
     items:     Object.fromEntries(window.items || []),
+    bagOrder:  getBagOrder(),
     solved:    [...(window.solved || [])],
     badges:    Object.fromEntries(window.earnedBadges || []),
     quests:    Object.fromEntries(window.quests || []),

@@ -10,6 +10,7 @@
 
 if (!window.collected) window.collected = new Set();
 if (!window.unlockedStories) window.unlockedStories = new Map(); // 'spotId:key' → 'YYYY-M-D'
+if (!window.bagOrder) window.bagOrder = [];
 if (!window.items) window.items = new Map();                     // 道具名 → { desc, spotId, date }
 if (!window.solved) window.solved = new Set();                   // 解開的謎題／現場關卡
 if (!window.aiStories) window.aiStories = new Map();             // 'spotId:ai-日期' → variant
@@ -265,6 +266,36 @@ function renderCollected() {
    渲染：行囊（道具與解謎紀錄）
    ========================================== */
 
+// 排序紀錄涵蓋聊天室入口、回憶與一般道具，避免依物件欄位順序排列。
+function getBagOrder() {
+  const entries = [];
+  const startedChats = Chat.entries().filter(session => session.state?.started);
+  if (startedChats.length) {
+    const times = startedChats.map(session => Date.parse(session.state.startedAt) || 0);
+    entries.push({ key: 'chat', time: Math.min(...times) });
+  }
+  for (const session of Chat.entries()) {
+    if (session.state?.player?.memory) {
+      entries.push({ key: `memory:${session.config.id}`, time: Date.parse(session.state.player.memoryAcquiredAt) || 0 });
+    }
+  }
+  for (const [name, item] of window.items) {
+    entries.push({ key: `item:${name}`, time: Date.parse(item.acquiredAt || item.date) || 0 });
+  }
+  entries.sort((a, b) => a.time - b.time);
+  const present = new Set(entries.map(entry => entry.key));
+  const order = [...new Set(window.bagOrder || [])].filter(key => present.has(key));
+  const known = new Set(order);
+  for (const { key } of entries) {
+    if (!known.has(key)) {
+      order.push(key);
+      known.add(key);
+    }
+  }
+  window.bagOrder = order;
+  return [...order];
+}
+
 function renderBag() {
   const list = document.getElementById('bag-list');
   const empty = document.getElementById('bag-empty');
@@ -285,17 +316,29 @@ function renderBag() {
 
   for (const [name, it] of window.items) {
     const spot = SPOTS.find(s => s.id === it.spotId);
-    const li = document.createElement('div');
-    li.className = 'bag-item';
+    // 相容改名前已發放道具的存檔。
+    const isRadar = it.kind === 'kaohsiung-radar' || it.kind === 'okayama-radar';
+    const isChecklist = it.kind === 'okayama-checklist';
+    const isTool = isRadar || isChecklist;
+    const li = document.createElement(isTool ? 'button' : 'div');
+    li.className = isTool ? 'bag-item radar-bag-item' : 'bag-item';
+    li.dataset.bagKey = `item:${name}`;
+    if (isTool) {
+      li.type = 'button';
+      li.addEventListener('click', () => isRadar ? window.GoShinRadar.open() : window.GoShinChecklist.open());
+    }
     li.innerHTML = `
-      <div class="bag-icon">${it.image ? `<img src="${escapeHTML(it.image)}" alt="" onerror="this.replaceWith('🎁')">` : '🎁'}</div>
+      <div class="bag-icon">${isRadar ? '<span class="radar-bag-symbol" aria-hidden="true"></span>' : isChecklist ? '▤' : it.image ? `<img src="${escapeHTML(it.image)}" alt="" onerror="this.replaceWith('🎁')">` : '🎁'}</div>
       <div class="bag-body">
-        <div class="bag-name">${escapeHTML(name)}</div>
-        <div class="bag-desc">${escapeHTML(it.desc || '')}</div>
-        <div class="bag-from">${spot ? '得自 ' + escapeHTML(spot.name) : ''}${it.date ? '・' + fmtDateKey(it.date) : ''}</div>
+        <div class="bag-name">${escapeHTML(name)}${isTool ? '<span class="chat-item-arrow" aria-hidden="true">›</span>' : ''}</div>
+        ${isTool ? `<div class="bag-desc">${isRadar ? '你在大高雄解謎會需要它的' : escapeHTML(it.desc || '')}</div>` : `<div class="bag-desc">${escapeHTML(it.desc || '')}</div>
+        <div class="bag-from">${spot ? '得自 ' + escapeHTML(spot.name) : ''}${it.date ? '・' + fmtDateKey(it.date) : ''}</div>`}
       </div>`;
     list.appendChild(li);
   }
+  const positions = new Map(getBagOrder().map((key, index) => [key, index]));
+  const rows = [...list.children].sort((a, b) => positions.get(a.dataset.bagKey) - positions.get(b.dataset.bagKey));
+  list.append(...rows);
 }
 
 /* ==========================================
@@ -561,6 +604,7 @@ function setRotation(name, el, deg, apply) {
 }
 
 function drawRadar() {
+  Chat.updateCheatButton();
   const distEl = document.getElementById('radar-dist');
   const tempEl = document.getElementById('radar-temp');
   const nameEl = document.getElementById('radar-name');
@@ -623,6 +667,17 @@ function autoCheckIn(lat, lng) {
    ========================================== */
 
 let checkInBusy = false;
+async function cheatRadarCheckIn() {
+  if (!isTestMode()) return false;
+  if (Chat.selectedTask()) return Chat.completeTask({ cheat: true });
+  const spot = resolveRadarTarget()?.spot;
+  if (!spot || checkInBusy) return false;
+  const pending = processCheckIn(spot.lat, spot.lng, { forceSpot: spot });
+  Chat.updateCheatButton();
+  try { await pending; } finally { Chat.updateCheatButton(); }
+  return true;
+}
+
 async function processCheckIn(lat, lng, { forceSpot = null } = {}) {
   if (checkInBusy) return;
   checkInBusy = true;
@@ -757,6 +812,12 @@ function renderModalActions(spot) {
     const action = document.createElement('button');
     action.className = 'modal-act';
     const chat = Chat.forSpot(spot.id);
+    if (spot.id === 101 && isTestMode()) {
+      action.textContent = '重置劇情';
+      action.addEventListener('click', () => openInariStoryTestMenu(spot));
+      box.appendChild(action);
+      return;
+    }
     if (chat && !Chat.isAvailable(chat.config.id)) return;
     action.textContent = chat ? '重置劇情' : '結局收集';
     action.disabled = !chat;
@@ -1396,6 +1457,7 @@ function renderItem(line, box) {
       desc: fillText(line.text),
       spotId: storyState.spot.id,
       date: toDateKey(new Date()),
+      acquiredAt: new Date().toISOString(),
       image: line.image || '',
     });
     save();

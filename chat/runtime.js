@@ -53,7 +53,7 @@ async function loadChatStage(stage) {
   const rows = csvToObjects(source).map(row => {
     const seconds = row['秒數']?.trim() || '';
     const result = { id: row['編號'], type: row['類型'].toLowerCase(), a: row['訊息A'], b: row['訊息B'], red: row['紅字'] || '', seconds: seconds === '' ? CHAT_DEFAULT_TYPING_SECONDS : Number(seconds) };
-    if (!result.id || ids.has(result.id) || !['npc', 'os', 'player', 'hint', 'blank', 'think', 'click_delete', 'type', 'end'].includes(result.type) || (!['blank', 'think', 'end'].includes(result.type) && !result.a)) {
+    if (!result.id || ids.has(result.id) || !['npc', 'os', 'player', 'hint', 'hint_read', 'blank', 'think', 'click_delete', 'type', 'end'].includes(result.type) || (!['blank', 'think', 'end'].includes(result.type) && !result.a)) {
       throw new Error(`${path} 編號 ${result.id || '空白'} 的類型、文字或編號不正確`);
     }
     if (['npc', 'blank', 'think'].includes(result.type) && (!Number.isFinite(result.seconds) || result.seconds < 0 || (['blank', 'think'].includes(result.type) && seconds === ''))) {
@@ -63,8 +63,8 @@ async function loadChatStage(stage) {
     return result;
   });
   if (!rows.length) throw new Error(`${path} 沒有劇情內容`);
-  if (!['hint', 'end'].includes(rows.at(-1).type)) throw new Error(`${path} 必須以 hint 或 end 結束`);
-  if (rows.slice(0, -1).some(row => ['hint', 'end'].includes(row.type))) throw new Error(`${path} 結束指令之後不能再有內容`);
+  if (!['hint', 'hint_read', 'end'].includes(rows.at(-1).type)) throw new Error(`${path} 必須以 hint、hint_read 或 end 結束`);
+  if (rows.slice(0, -1).some(row => ['hint', 'hint_read', 'end'].includes(row.type))) throw new Error(`${path} 結束指令之後不能再有內容`);
   const stageConfig = config.stages[stage - 1];
   if (rows.at(-1).type === 'hint' && !stageConfig.task) throw new Error(`${path} 的 hint 缺少任務設定`);
   if (rows.at(-1).type === 'end' && !stageConfig.onEnd) throw new Error(`${path} 的 end 缺少結束處理`);
@@ -129,6 +129,7 @@ async function startChat() {
       prepareChatRow(openedAt, true);
       persistChat();
     }
+    if (!state.player.nickname && config.name) state.player.nickname = config.name;
     enterCurrentRow();
     delete state.player.hintUntil;
     refreshChatTaskRadar();
@@ -316,7 +317,7 @@ function renderChatPlayer(force = false) {
   const row = chatRows[p.index];
   const typing = !p.gate && ['npc', 'think'].includes(row?.type) && p.typingAt > 0 && Date.now() >= p.typingAt && Date.now() < p.dueAt;
   const editText = chatEditText(row, p);
-  const taskComplete = isChatTaskComplete();
+  const taskComplete = row?.type === 'hint' && isChatTaskComplete();
   const key = JSON.stringify([p.stage, p.index, p.messages.length, p.gate, typing, p.deleting, taskComplete, chatLoadError, chatSaveError, chatNextLoading]);
   if (!force && key === chatRenderKey) {
     const draft = dialog.querySelector('.chat-scripted-draft');
@@ -411,7 +412,7 @@ function renderChatPlayer(force = false) {
     updateChatDraft(draft, editText, row.red);
     options.appendChild(draft);
   }
-  else if (row?.type === 'hint') {
+  else if (['hint', 'hint_read'].includes(row?.type)) {
     const hint = document.createElement('p');
     if (taskComplete) hint.textContent = '已完成任務目標。';
     else renderChatHighlightedText(hint, row.a, row.red);
@@ -562,7 +563,7 @@ function renderChatEnding() {
   if (footer.dataset.key !== key) {
     footer.dataset.key = key;
     footer.replaceChildren();
-    footer.hidden = !p?.removed || (!!p?.completed && !chatSaveError);
+    footer.hidden = !Chat.isAvailable(config.id) || !p?.removed || (!!p?.completed && !chatSaveError);
     if (p?.removed && !p.completed && row?.type === 'os') {
       const button = chatAction(`${row.a}\n\n點擊繼續 ▼`, completeChatStep);
       button.classList.add('chat-os-text');
@@ -578,6 +579,7 @@ function showChatMemoryNotice() {
   if (!config.reward || !state?.player?.rewardNotice || document.hidden || chatRewardDeadline === null || Date.now() < chatRewardDeadline) return;
   if (!state.player.memory) {
     state.player.memory = true;
+    state.player.memoryAcquiredAt = new Date().toISOString();
     renderBag();
     persistChat();
   }
@@ -607,6 +609,7 @@ function appendChatMemoryItem(list) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'bag-item chat-bag-item';
+  button.dataset.bagKey = `memory:${config.id}`;
   button.innerHTML = '<span class="bag-icon" aria-hidden="true">▧</span><span class="bag-body"><span class="bag-name"></span></span>';
   button.querySelector('.bag-name').textContent = config.reward.name;
   button.addEventListener('click', openChatMemory);
@@ -743,11 +746,13 @@ async function changeChat(next, button) {
 }
 
 async function openChat(conversation = false) {
-  if (!Chat.isAvailable(config.id)) return;
+  // 共用列表仍可開啟；只有進入本關對話才受關卡開放狀態限制。
+  if (conversation && !Chat.isAvailable(config.id)) return;
   if (!stateRef.state?.started) return;
   const openingState = stateRef.state;
   Chat.closeViews();
-  await startChat();
+  if (Chat.isAvailable(config.id)) await startChat();
+  if (conversation && !Chat.isAvailable(config.id)) return;
   if (stateRef.state !== openingState || !stateRef.state?.started) return;
   let dialog = document.getElementById(dialogId);
   if (!dialog) {
@@ -803,7 +808,12 @@ async function openChat(conversation = false) {
     });
 
     document.body.appendChild(dialog);
-    dialog.addEventListener('close', () => { resetChatBlankWait(); photoPresentation.cancel(); });
+    dialog.addEventListener('close', () => {
+      // close事件可能在視窗已重新開啟後才送達，不能取消新一輪演出。
+      if (dialog.open) return;
+      resetChatBlankWait();
+      photoPresentation.cancel();
+    });
     dialog.addEventListener('cancel', resetChatBlankWait);
     dialog.querySelector('[data-profile]').addEventListener('click', () => showChatScreen('profile'));
     dialog.querySelector('[data-chat-back]').addEventListener('click', () => showChatScreen('chat'));
@@ -847,6 +857,7 @@ function renderChatList() {
 }
 
 function renderChatNickname() {
+  document.querySelectorAll(dialogSelector + ' .chat-avatar').forEach(element => Chat.renderAvatar(element, config));
   const name = stateRef.state?.player?.nickname || '';
   document.querySelectorAll(dialogSelector + ' .chat-display-name').forEach(element => { element.textContent = name; });
 }
@@ -863,7 +874,9 @@ function openChatChapterMenu() {
     dialog.setAttribute('aria-label', '測試章節選擇');
     dialog.innerHTML = '<h2>測試章節選擇</h2><p>跳章會取代目前劇情進度，清除後續進度與「回憶」。一般集章及其他道具會保留。</p><div class="chat-chapter-buttons"></div><p class="chat-chapter-status" role="status"></p>';
     const choices = dialog.querySelector('.chat-chapter-buttons');
-    ['重置', ...config.stages.map(s => s.label), '完結'].forEach((label, index) => {
+    const labels = ['重置', ...config.stages.map(s => s.label)];
+    if (config.stages.at(-1).onEnd) labels.push('完結');
+    labels.forEach((label, index) => {
       const button = chatAction(label, () => selectChatChapter(index, dialog));
       choices.appendChild(button);
     });
@@ -886,6 +899,8 @@ async function selectChatChapter(chapter, dialog) {
   try {
     const next = chapter === 0 ? null : chapter === 1 ? { version: 3, unlocked: true, started: false } : await buildChapterState(chapter);
     if (!owner || owner !== window._firebaseUser) throw new Error('登入狀態已變更，請重新開啟選單');
+    // 跳章沿用聊天室建立時間，避免測試時改變列表順序。
+    if (next && stateRef.state?.startedAt) next.startedAt = stateRef.state.startedAt;
     const saved = await changeChat(next, document.createElement('button'));
     if (!saved) throw new Error('未能儲存，原進度已保留，請重試');
     dialog.close();
@@ -1013,6 +1028,12 @@ function setupChatPhotoViewer(screen) {
 // ── 共用事件能力與測試跳章重建（不播放動畫、不提前發獎勵） ──
 function effectsFor(player, replay = false) {
   return {
+    giveItem(name, details = {}) {
+      if (replay || window.items?.has(name)) return;
+      window.items ||= new Map();
+      window.items.set(name, { ...details, spotId: config.spotId, date: toDateKey(new Date()), acquiredAt: new Date().toISOString() });
+      renderBag();
+    },
     setName(name) { player.nickname = name; if (!replay) renderChatNickname(); },
     setProfile(id) { profileView.validate(id); player.profile = id; },
     removeConversation() {
@@ -1041,11 +1062,13 @@ function effectsFor(player, replay = false) {
 function runStageHook(name, player = stateRef.state?.player, replay = false) {
   if (!player) return;
   const hook = config.stages[player.stage - 1]?.[name];
-  const key = `${player.stage}:${name}`;
+  const version = config.stages[player.stage - 1]?.[`${name}Version`];
+  const key = `${player.stage}:${name}${version ? `:${version}` : ''}`;
   player.effects ||= {};
   if (!hook || player.effects[key]) return;
   hook(effectsFor(player, replay));
   player.effects[key] = true;
+  return true;
 }
 function runRowHook(when, row, player = stateRef.state?.player, replay = false) {
   if (!player || !row) return;
@@ -1060,10 +1083,11 @@ function enterCurrentRow() {
   const p = stateRef.state?.player;
   if (!p || p.completed) return;
   const row = chatRows[p.index];
-  if (!row) throw new Error('劇情意外到達檔尾，缺少 hint 或 end，或存檔索引無效');
+  if (!row) throw new Error('劇情意外到達檔尾，缺少 hint、hint_read 或 end，或存檔索引無效');
   runRowHook('enter', row);
   if (p.gate) return;
   if (row.type === 'hint') activateChatTask();
+  if (row.type === 'hint_read' && runStageHook('onHint')) persistChat();
   if (row.type === 'end' && !p.ended) {
     p.dueAt = p.typingAt = 0;
     p.ended = true;
@@ -1080,7 +1104,7 @@ async function buildChapterState(chapter) {
   const missing = stages.findIndex(rows => !rows);
   if (missing !== -1) throw new Error(`第 ${missing + 1} 章檔案尚未提供`);
   const now = Date.now();
-  const player = { stage: 1, index: 0, messages: [], tasks: {}, effects: {}, profile: config.initialProfile, unread: false, gate: false, dueAt: 0, typingAt: 0 };
+  const player = { stage: 1, index: 0, messages: [], tasks: {}, effects: {}, profile: config.initialProfile, nickname: config.name || '', unread: false, gate: false, dueAt: 0, typingAt: 0 };
   for (let stage = 1; stage <= selected; stage++) {
     player.stage = stage;
     runStageHook('onStart', player, true);

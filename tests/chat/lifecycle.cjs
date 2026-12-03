@@ -83,7 +83,7 @@ const assert=require('assert/strict'),fs=require('fs'),path=require('path');
  console.log('PASS: GPS range, save failure rollback and retry');
  // Data errors stop playback; no accidental EOF completion/reward.
  await page.evaluate(()=>{Chat.register({id:'broken',title:'壞檔',spotId:998,stages:[{label:'第一章',file:'tests/chat/fixtures/no-end.csv',onEnd:api=>api.finish()}]});Chat.setState('broken',{started:true});return Chat.session('broken').open()});
- assert((await page.locator('#chat-broken .chat-save-error').innerText()).includes('必須以 hint 或 end 結束'));
+ assert((await page.locator('#chat-broken .chat-save-error').innerText()).includes('必須以 hint、hint_read 或 end 結束'));
  assert.equal(await page.evaluate(()=>!!Chat.state('broken').player?.completed),false);
  console.log('PASS: malformed EOF rejected without ending or reward');
  // Jump menu reuses hooks and starts exact reward delay at completion.

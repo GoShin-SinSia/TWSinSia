@@ -1,0 +1,6 @@
+{
+  "profiles": {
+    "initial": { "about": "", "following": [], "posts": [] }
+  },
+  "articles": []
+}

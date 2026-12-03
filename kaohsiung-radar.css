@@ -1,0 +1,20 @@
+.kaohsiung-radar { margin: auto; max-height: calc(100dvh - 28px); overflow-y: auto; box-sizing: border-box; width: min(440px, calc(100% - 28px)); padding: 0; border: 1px solid #aebdc7; border-radius: 18px; color: #344c5b; background: #f0f2f3; box-shadow: 0 20px 70px #182f4040; }
+.kaohsiung-radar::backdrop { background: #1d2c3970; }
+.radar-device-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px; border-bottom: 1px solid #cad5dc; }
+.radar-device-header h2 { margin: 0; font: 400 18px/1.5 'Noto Sans TC', sans-serif; }
+.radar-device-header button { flex-shrink: 0; border: 1px solid #afc2ce; border-radius: 8px; padding: 7px 11px; color: #3e6278; background: #f7fafb; cursor: pointer; font: inherit; }
+.radar-device-display { position: relative; aspect-ratio: 1; min-width: 0; flex: 1; margin: 0; overflow: hidden; border: 1px solid #bed5e3; border-radius: 8px; background-color: #e8edef; background-image: linear-gradient(#bad9ec80 1px, transparent 1px), linear-gradient(90deg, #bad9ec80 1px, transparent 1px); background-size: 10% 10%; }
+.radar-target { position: absolute; width: 28px; height: 28px; border-radius: 50%; transform: translate(-50%, -50%); background: #7cb8d5; border: 2px solid #e5f6ff; box-shadow: 0 0 0 5px #93c6df30, 0 0 13px #7fb8d060; }
+.radar-self { position: absolute; width: 0; height: 0; border-left: 8px solid transparent; border-right: 8px solid transparent; border-bottom: 21px solid #287ca9; transform: translate(-50%, -50%); filter: drop-shadow(0 1px 3px #ffffff); }
+.radar-device-footer { padding: 0 18px 16px; text-align: center; color: #70838e; font: 12px/1.7 'Noto Sans TC', sans-serif; }
+.radar-device-footer p { margin: 4px 0; }
+.radar-device-footer .radar-location-status { color: #416f88; font-size: 13px; }
+.bag-item.radar-bag-item { width: 100%; text-align: left; font: inherit; cursor: pointer; color: inherit; }
+.radar-bag-item .bag-name, .radar-bag-item .bag-desc, .radar-bag-item .bag-from { display: block; }
+.radar-bag-symbol { display: block; width: 28px; height: 28px; border: 2px solid #7fb4ce; border-radius: 50%; background: radial-gradient(circle, #4f98ba 0 3px, transparent 4px), linear-gradient(transparent 47%, #a5cce0 48% 52%, transparent 53%), linear-gradient(90deg, transparent 47%, #a5cce0 48% 52%, transparent 53%); }
+
+.radar-device-area { display: flex; align-items: flex-start; gap: 10px; margin: 16px; }
+.radar-shrine-label { flex-shrink: 0; writing-mode: vertical-rl; padding: 10px 5px; border: 1px solid #bed5e3; border-radius: 6px; background: #e4eef4; color: #537b91; font: 400 13px/1.4 'Noto Sans TC', sans-serif; letter-spacing: 2px; }
+.radar-bag-item .bag-name { font-weight: 700; }
+
+.radar-target-label { position: absolute; left: calc(100% + 7px); top: 50%; transform: translateY(-50%); color: #416f88; font: 400 14px/1 'Noto Sans TC', sans-serif; }

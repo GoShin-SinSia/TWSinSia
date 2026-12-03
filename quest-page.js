@@ -38,6 +38,58 @@ function questVariantAccessible(spot, variant) {
   return (window.collected.has(spot.id) || prior || unlocked) && (prior || unlocked || matchWhen(variant.when, getStoryDate(), gameCtx()));
 }
 
+function openInariStoryTestMenu(spot) {
+  if (!isTestMode() || spot.id !== 101) return;
+  document.getElementById('inari-story-test-menu')?.remove();
+  const dialog = document.createElement('dialog');
+  dialog.id = 'inari-story-test-menu';
+  dialog.className = 'chat-memory-dialog';
+  dialog.setAttribute('aria-label', '重置劇情');
+  const title = document.createElement('h2'); title.textContent = '重置劇情';
+  const choices = document.createElement('div'); choices.className = 'chat-chapter-buttons';
+  const status = document.createElement('p'); status.setAttribute('role', 'status');
+  const options = [
+    ['清空解鎖紀錄', null], ['15號開啟', 15], ['25號開啟', 25],
+  ];
+  let busy = false;
+  for (const [label, day] of options) {
+    const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
+    button.disabled = day !== null && !window.collected.has(spot.id);
+    button.addEventListener('click', async () => {
+      if (!isTestMode() || busy || (day !== null && !window.collected.has(spot.id))) return;
+      busy = true;
+      dialog.querySelectorAll('button').forEach(b => { b.disabled = true; });
+      const owner = window._firebaseUser;
+      const keys = STORY_COLLECTION_COMPLETION[101].map(id => `101:${id}`);
+      const previous = new Map(keys.filter(key => window.unlockedStories.has(key)).map(key => [key, window.unlockedStories.get(key)]));
+      if (day === null) keys.forEach(key => window.unlockedStories.delete(key));
+      else {
+        const date = new Date(getStoryDate()); date.setDate(day);
+        const ids = day === 15 ? ['reisai-15'] : ['senza-25', 'kowa-25'];
+        ids.forEach(id => window.unlockedStories.set(`101:${id}`, toDateKey(date)));
+      }
+      try {
+        if (window.saveProgress) await window.saveProgress();
+        if (owner !== window._firebaseUser) { dialog.close(); return; }
+        renderQuests(); renderModalStories(spot); renderModalActions(spot);
+        dialog.close();
+      } catch (error) {
+        if (owner === window._firebaseUser) {
+          keys.forEach(key => window.unlockedStories.delete(key));
+          previous.forEach((value, key) => window.unlockedStories.set(key, value));
+        }
+        status.textContent = '未能儲存，請重新開啟選單再試一次。';
+      } finally { busy = false; }
+    });
+    choices.appendChild(button);
+  }
+  const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = '取消';
+  cancel.addEventListener('click', () => { if (!busy) dialog.close(); });
+  dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  dialog.append(title, choices, status, cancel); document.body.appendChild(dialog); dialog.showModal();
+}
+
 function renderQuests() {
   const entries = questShrineEntries(), grid = document.getElementById('quest-shrine-grid');
   if (!grid) return;

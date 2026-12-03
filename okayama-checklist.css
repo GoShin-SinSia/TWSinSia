@@ -1,0 +1,18 @@
+.okayama-checklist { margin: auto; box-sizing: border-box; width: min(400px, calc(100% - 28px)); max-height: calc(100dvh - 28px); overflow-y: auto; padding: 0; border: 1px solid var(--gold-deep); border-radius: 18px; background: #fffaf1; color: var(--ink); }
+.okayama-checklist::backdrop { background: #28160d99; }
+.checklist-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 18px 20px; border-bottom: 1px solid #c4a46b55; }
+.checklist-header h2 { margin: 0; font: inherit; font-size: 18px; font-weight: 400; }
+.checklist-header button, .checklist-submit { border: 1px solid var(--gold-deep); border-radius: 8px; background: transparent; color: var(--ink); padding: 7px 14px; cursor: pointer; font: inherit; }
+.checklist-body { padding: 16px 24px 24px; }
+.checklist-body table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.checklist-body th, .checklist-body td { padding: 12px 8px; text-align: center; font-weight: 400; }
+.checklist-body thead th { border-bottom: 1px solid #c4a46b55; }
+.checklist-body td, .checklist-body thead th:last-child { text-align: center; }
+.checklist-body input { box-sizing: border-box; width: 44px; min-width: 0; appearance: textfield; -moz-appearance: textfield; max-width: 100%; border: 1px solid #c4a46b99; border-radius: 7px; padding: 8px; font: inherit; color: var(--ink); background: #fff; text-align: center; }
+.checklist-submit { display: block; min-width: 100px; margin: 22px auto 0; background: #f4e8d5; }
+
+.checklist-body th:first-child { width: 38%; }
+.checklist-stepper { display: flex; justify-content: center; align-items: center; gap: 6px; }
+.checklist-stepper button { flex: 0 0 32px; height: 36px; padding: 0; border: 1px solid #c4a46b99; border-radius: 7px; color: var(--ink); background: #f4e8d5; cursor: pointer; font: inherit; }
+.checklist-stepper button:disabled { opacity: .4; cursor: default; }
+.checklist-stepper input::-webkit-inner-spin-button, .checklist-stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }

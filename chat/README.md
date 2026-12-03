@@ -31,13 +31,14 @@ Chat.register({
 | player | 點擊送出A，不自動送出。 |
 | os | 點擊繼續的旁白，不加入訊息紀錄。 |
 | hint | 本階段停止，顯示A，啟用本階段task，完成後顯示下一階段入口。 |
+| hint_read | 在輸入區顯示A並停止。目前只提供提示展示，閱讀完成條件尚未接入，不啟用GPS任務。 |
 | end | 本階段停止，不增加可見文字，呼叫本階段onEnd。不以EOF自動破關。 |
 | blank | 無輸出，秒數必填。需在可見對話內等完整時間，離開重算。 |
 | think | 只顯示輸入中而不送訊息；秒數必填，仍先等3秒。 |
 | click_delete | 點擊後逐字刪除A，不送出。 |
 | type | 等1秒後逐字輸入A並自動送出，B可翻譯。 |
 
-每份劇本必須以唯一的hint或end收尾；其後不得再有資料。hint必須有task，end必須有onEnd。缺檔、缺結束指令、錯誤事件ID會顯示錯誤，不默默完成或發獎勵。
+每份劇本必須以唯一的hint、hint_read或end收尾；其後不得再有資料。hint必須有task，end必須有onEnd。缺檔、缺結束指令、錯誤事件ID會顯示錯誤，不默默完成或發獎勵。
 
 ## 階段與事件
 
@@ -88,3 +89,9 @@ verify核對四章演出與重構前的185個基準點；lifecycle驗證第二�
 新玩家需有該神社累積集章紀錄才能開始，既有started聊天室與已存在的解謎進度保留接續。一般打卡先顯示成功通知，確認後才播放非解謎短篇；聊天室任務打卡仍維持原流程，不發神社章。UID查詢仍在頁面底部正常捲動。
 
 照片可選填 `firstOpen: { id, delayMs, backgroundColor }`。首次成功解碼、等滿delayMs且檢視器仍可見時，顯示closeUp及指定底色，記錄在 `player.photoViews[id]` 並儲存。後續直接全圖與預設白底；中途離開、切到背景或圖片失敗不消耗首次演出。重置劇情清除此記號。臺灣神宮燒毀照片使用3000ms與#d12b32；正常照片不設firstOpen。
+
+聊天室可設定 `name` 與 `avatar`（頭貼路徑），頭貼共用於聊天列表、對話標題及個人頁。尚無結尾處理的章節列表只顯示重置與已提供章節，不顯示完結。
+
+若代理執行環境啟動 Chrome 時中止，可在 Finder 雙擊 `tests/chat/run-local.command`，從一般 Terminal 執行相同測試。腳本優先使用 PATH 中的 Node 與專案 Playwright，找不到時嘗試 ChatGPT 隨附版本；亦可使用 NODE_BINARY、PLAYWRIGHT_MODULE、CHROME_PATH 指定位置。隨附版本路徑可能隨 ChatGPT 更新改變。
+
+已從 Terminal 啟動獨立 CDP 測試 Chrome 時，設定 `CHROME_CDP_URL=http://127.0.0.1:9222` 再執行 `node tests/chat/run.cjs`，可連接既有瀏覽器執行測試與截圖。此選項只更改測試的瀏覽器連接方式。請使用獨立測試設定檔。
