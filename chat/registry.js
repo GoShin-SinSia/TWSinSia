@@ -40,6 +40,10 @@ const Chat = (() => {
         }
       }
       await Promise.all(this.entries().filter(s => s.state?.player).map(s => s.start()));
+      for (const session of sessions.values()) {
+        if (token !== generation) return;
+        await session.reconcileItems();
+      }
       if (token === generation) this.refreshLists();
     },
     async startConversations() {

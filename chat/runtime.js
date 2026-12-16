@@ -1063,6 +1063,19 @@ async function selectChatChapter(chapter, dialog, checkpoint = null) {
   }
 }
 
+// 修復舊存檔中與關卡時間點不一致的道具；使用同一交易保留儲存失敗回復。
+async function reconcileChatItems() {
+  if (!window._firebaseUser || !window.items) return;
+  const state = stateRef.state;
+  const invalid = Object.entries(config.itemRequirements || {}).filter(([name, allowed]) => window.items.has(name) && !allowed(state));
+  if (!invalid.length) return;
+  const saved = await changeChat(state, document.createElement('button'), () => {
+    for (const [name, allowed] of invalid) if (!allowed(state)) window.items.delete(name);
+    renderBag();
+  });
+  if (saved && config.checklist && !window.items.has(config.checklist.item)) window.GoShinChecklist?.close();
+}
+
 function renderChatProfilePhoto() {
   const dialog = document.getElementById(dialogId);
   if (!dialog) return;
@@ -1290,6 +1303,7 @@ return {
   get state() { return stateRef.state; },
   get busy() { return chatTaskSaving || chatStateSaving || chatChapterBusy || deviceProgressSaving; },
   recordDeviceProgress,
+  reconcileItems: reconcileChatItems,
   hasReachedHint(stage) {
     const p = stateRef.state?.player;
     return !!p && (p.stage > stage || (p.stage === stage && stateRef.state === chatLoadedState
@@ -1303,6 +1317,7 @@ return {
     if (!isTestMode()) document.getElementById(chaptersId)?.close();
     if (!Chat.isAvailable(config.id)) { stopChat(); document.getElementById(dialogId)?.close(); }
     else if (stateRef.state?.player) startChat();
+    reconcileChatItems();
     renderChatList();
   },
 };

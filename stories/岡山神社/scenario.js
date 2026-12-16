@@ -34,6 +34,13 @@ Chat.register({
     window.OkayamaHintChoice?.close();
     document.getElementById('okayama-hint-notice')?.close();
   },
+  itemRequirements: {
+    '遺構清點清單': state => {
+      const player = state?.player;
+      if (!state?.started || !player || player.completed || player.deviceProgress?.['okayama-checklist-submitted']) return false;
+      return player.stage === 2 || (player.stage === 1 && Object.keys(player.effects || {}).some(key => /^1:onHint(?::|$)/.test(key)));
+    },
+  },
   completionNotice: { message: '恭喜你已完成岡山神社的解謎', delayMs: 3000 },
   rebuild: (api, player) => {
     if (!player) { api.removeItem('遺構清點清單'); return; }
