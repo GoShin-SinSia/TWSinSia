@@ -42,7 +42,10 @@ const Chat = (() => {
       await Promise.all(this.entries().filter(s => s.state?.player).map(s => s.start()));
       if (token === generation) this.refreshLists();
     },
-    stopAll() { for (const s of sessions.values()) { s.stop(); s.close(); } },
+    async startConversations() {
+      await Promise.all(this.entries().filter(s => s.state?.started && this.isAvailable(s.config.id)).map(s => s.start()));
+    },
+    stopAll() { window.GoShinRadar?.close(); window.GoShinChecklist?.close(); for (const s of sessions.values()) { s.stop(); s.close(); } },
     clear() { generation++; this.stopAll(); states = {}; },
     refreshLists() { for (const s of sessions.values()) s.renderList(); },
     closeViews() { for (const s of sessions.values()) s.close(); },
@@ -89,7 +92,14 @@ const Chat = (() => {
       return this.taskTargets().find(x => radar.target === taskKey(x.session.config.id));
     },
     taskKey,
-    refreshTestMode() { for (const s of sessions.values()) s.refreshTestMode(); this.updateCheatButton(); },
+    refreshTestMode() {
+      for (const s of sessions.values()) {
+        s.refreshTestMode();
+        if (s.config.radar && !this.isAvailable(s.config.id)) window.GoShinRadar?.close();
+        if (s.config.checklist && !this.isAvailable(s.config.id)) window.GoShinChecklist?.close();
+      }
+      this.updateCheatButton();
+    },
     updateCheatButton() {
       const button = document.getElementById('chat-task-cheat'); if (!button) return;
       const selected = this.selectedTask();

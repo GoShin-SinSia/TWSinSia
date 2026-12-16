@@ -5,7 +5,8 @@ const STORY_COLLECTION_COMPLETION = {
 };
 // 尚未接上劇本的關卡也能先共用圖鑑資料，顯示開發狀態。
 const QUEST_SHRINE_SETTINGS = {
-  105: { development: true }, // 岡山神社
+  111: { development: true }, // 台中神社
+  201: { development: true }, // 鳳山神社
   301: { trailer: { id: 'taiwan-teaser-v1', videoId: 'yK5kPbrOa1I' } },
 };
 function questShrineEntries() {

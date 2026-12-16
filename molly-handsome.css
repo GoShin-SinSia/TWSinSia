@@ -1,0 +1,19 @@
+.molly-handsome {
+  position: fixed; inset: 0; margin: auto;
+  box-sizing: border-box; width: min(640px, calc(100vw - 32px)); max-width: none;
+  padding: 20px; border: 1px solid #c4a46b; border-radius: 18px;
+  background: #fffaf1; color: #391e15; overflow: hidden;
+}
+.molly-handsome::backdrop { background: #24160f66; }
+.molly-handsome button { font: inherit; color: inherit; border: 1px solid #c4a46b; border-radius: 8px; background: #fdf6e9; padding: 10px 16px; cursor: pointer; }
+.molly-handsome[data-input="keyboard"] button:focus-visible { outline: 2px solid #943025; outline-offset: 2px; }
+.molly-handsome-arena { position: relative; width: 100%; height: min(300px, 45dvh); min-height: 100px; border: 1px solid #c4a46b55; border-radius: 10px; background: #f5ecd9; overflow: hidden; }
+.molly-handsome .molly-handsome-target { position: absolute; top: 0; left: 0; min-height: 40px; padding: 8px 12px; white-space: nowrap; font-size: 16px; touch-action: none; user-select: none; -webkit-user-select: none; will-change: transform; }
+.molly-handsome-progress { height: 5px; background: #e8dcc4; border-radius: 5px; overflow: hidden; flex: 1; min-width: 0; }
+.molly-handsome-progress > div { width: 0; height: 100%; background: #a47b40; }
+
+.molly-handsome-footer { display: flex; align-items: center; gap: 16px; margin-top: 12px; }
+.molly-handsome-footer [data-close] { flex: none; padding: 6px 12px; font-size: 14px; }
+@media (max-height: 400px) { .molly-handsome { padding: 12px; } .molly-handsome-arena { height: 40dvh; } }
+
+.molly-handsome[data-input="pointer"] button:focus { outline: none; box-shadow: none; }

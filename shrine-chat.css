@@ -38,6 +38,7 @@
 .chat-profile-section { padding-top: 25px; }
 .chat-profile-section h3 { font-size: 14px; border-bottom: 1px solid #c4a46b55; padding-bottom: 10px; margin-bottom: 12px; }
 .chat-profile-section p { font-size: 13px; color: #927b66; line-height: 1.8; }
+.chat-profile-section [data-profile-about] { white-space: pre-line; }
 .chat-profile-placeholder { border: 1px dashed #c4a46b88; border-radius: 12px; padding: 24px 14px; color: #927b66; font-size: 13px; text-align: center; }
 @media (max-width: 480px) { .shrine-chat { width: 100%; height: 100dvh; max-width: none; border: 0; border-radius: 0; } .chat-header { padding: 12px; gap: 6px; font-size: 13px; } }
 
@@ -109,9 +110,6 @@
 .chat-blackout { position: fixed; inset: 0; margin: 0; padding: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; border-radius: 0; outline: 0; background: #000; color: #000; cursor: none; overflow: hidden; }
 .chat-blackout::backdrop { background: #000; }
 
-:is([data-chat-reward-notice], [data-chat-start-notice]) { padding-block: 40px; }
-:is([data-chat-reward-notice], [data-chat-start-notice]) p { margin: 0 0 28px; }
-:is([data-chat-reward-notice], [data-chat-start-notice]) button { padding: 6px 12px; }
 
 /* 加藤關注的站內文章：2-hint 至 3-hint 之間可見。 */
 .shrine-chat .profile-followed-article { display: flex; align-items: center; gap: 12px; width: 100%; padding: 16px 12px; text-align: left; border: 1px solid #d9bea6; background: #fffaf3; }
@@ -185,3 +183,7 @@
 .chat-photo-controls button:disabled { opacity: .45; cursor: default; }
 
 .chat-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+
+.shrine-chat .chat-event-button { display: block; margin: 0 auto 12px; }
+
+.chat-choices { display: flex; flex-direction: column; align-items: center; gap: 10px; }

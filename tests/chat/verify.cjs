@@ -29,7 +29,7 @@ async function harness(browser, legacy = false) {
   await page.goto('http://chat.test/');
   await page.clock.install({time:new Date('2026-11-23T00:00:00Z')});
   await page.clock.pauseAt(new Date('2026-11-23T00:00:01Z'));
-  await page.addStyleTag({content:':root{--cream:#fdf6e9;--ink:#391e15;--ink-light:#75452e;--red-dark:#943025;--gold-deep:#c4a46b}*{box-sizing:border-box}body{font-family:sans-serif}'+fs.readFileSync(path.join(root,'shrine-chat.css'),'utf8')});
+  await page.addStyleTag({content:':root{--cream:#fdf6e9;--ink:#391e15;--ink-light:#75452e;--red-dark:#943025;--gold-deep:#c4a46b}*{box-sizing:border-box}body{font-family:sans-serif}'+fs.readFileSync(path.join(root,'shrine-chat.css'),'utf8')+fs.readFileSync(path.join(root,'notifications/notice.css'),'utf8')});
   await page.evaluate(() => {
     window._firebaseUser={uid:'tester'};window.saveProgress=async()=>{if(window.failSave)throw Error('test save failure');window.saved=(window.ChatForTests ? ChatForTests.data() : structuredClone(window.taiwanChat));};
     window.renderBag=()=>{};window.isTestMode=()=>true;window.currentModalIsQuest=false;
@@ -37,7 +37,7 @@ async function harness(browser, legacy = false) {
     window.fillRadarTargets=()=>{};window.drawRadar=()=>{};
     window.haversine=(a,b,c,d)=>Math.hypot(a-c,b-d)*111000;
   });
-  const files=legacy?['csv.js','shrine-chat.js','shrine-chat-player.js','shrine-profile.js']:['csv.js','chat/registry.js','chat/profile.js','chat/photo-presentation.js','chat/runtime.js','stories/台灣神宮/scenario.js'];
+  const files=legacy?['csv.js','shrine-chat.js','shrine-chat-player.js','shrine-profile.js']:['csv.js','notifications/notice.js','chat/registry.js','chat/profile.js','chat/photo-presentation.js','chat/runtime.js','stories/台灣神宮/scenario.js'];
   for (const file of files) await page.addScriptTag({content:fs.readFileSync(path.join(legacy?baseline:root,file),'utf8')});
   await page.evaluate(async legacy=>{
     window.legacy=legacy;

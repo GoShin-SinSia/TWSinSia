@@ -1,0 +1,13 @@
+.okayama-hint-choice { position: fixed; inset: 0; margin: auto; box-sizing: border-box; width: min(620px, calc(100vw - 32px)); padding: 28px 24px 20px; border: 1px solid #c4a46b; border-radius: 18px; background: #fffaf1; color: #391e15; text-align: center; }
+.okayama-hint-choice::backdrop { background: #24160f66; }
+.okayama-hint-choice > p { margin: 0 0 22px; line-height: 1.8; font-size: 17px; }
+.okayama-hint-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.okayama-hint-choice button { font: inherit; color: inherit; padding: 10px 6px; background: #fdf6e9; border: 1px solid #c4a46b; border-radius: 8px; cursor: pointer; }
+.okayama-hint-choice button:focus:not(:focus-visible) { outline: none; }
+.okayama-hint-choice .is-selected { color: #aaa; border-color: #d5d5d5; background: #eee; cursor: default; }
+.okayama-hint-choice button:disabled { cursor: default; }
+.okayama-hint-choice [data-return] { margin-top: 20px; padding: 6px 14px; font-size: 14px; }
+.okayama-hint-choice .okayama-hint-error { margin: 14px 0 0; color: #943025; font-size: 14px; }
+@media (max-width: 420px) { .okayama-hint-choice { padding: 24px 16px 18px; } .okayama-hint-options { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .okayama-hint-options > :last-child { grid-column: 1 / -1; } }
+
+.okayama-hint-choice[data-input="pointer"] button:focus { outline: none; box-shadow: none; }

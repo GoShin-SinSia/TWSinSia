@@ -112,21 +112,33 @@ async function poll(page,fn){for(let i=0;i<500;i++){if(await page.evaluate(fn))r
  assert.equal(await page.evaluate(()=>Chat.isAvailable('taiwan')),false);
  assert((await page.locator('#quest-shrine-grid').innerText()).includes('維修中'));
  await page.evaluate(()=>{Chat.state('taiwan').player.completed=true;renderQuests();renderBag()});
- assert.equal(await page.locator('#quest-summary').innerText(),'已完成 1／2 座');
+ assert.equal(await page.locator('#quest-summary').innerText(),'已完成 1／3 座');
  assert.equal(await page.locator('#bag-stats > div').nth(1).locator('strong').innerText(),'1');
  await page.evaluate(()=>{closeModal();switchTab('gps');setRadarTarget(Chat.taskKey('taiwan'))});
  assert(await page.locator('#chat-task-cheat').isHidden());
  assert.equal(await page.evaluate(()=>Chat.completeTask({cheat:true})),false);
+ // Placeholder shrines reuse the info card but expose only the development notice.
+ await page.evaluate(()=>switchTab('quest'));
+ for(const name of ['台中神社','鳳山神社']) {
+   const card=page.locator('#quest-shrine-grid').getByRole('button',{name:name+'，開發中',exact:true});
+   assert((await card.getAttribute('class')).includes('is-development'));
+   await card.click();
+   assert.equal(await page.locator('#modal-title').innerText(),name);
+   assert(await page.locator('#modal-stories').getByRole('button',{name:'開發中，就要開放了',exact:true}).isDisabled());
+   assert.equal(await page.locator('#modal-actions').innerText(),'');
+   await page.evaluate(()=>closeModal());
+ }
+ assert.equal(await page.locator('#quest-summary').innerText(),'已完成 1／3 座');
  // Development stays visible but is excluded from both progress totals in either mode.
  await page.evaluate(()=>{Chat.session('taiwan').config.development=true;switchTab('quest');renderQuests();renderBag();openModal(SPOTS.find(s=>s.id===301))});
  assert(await page.locator('#modal-stories').getByRole('button',{name:'預告',exact:true}).isEnabled());
- assert.equal(await page.locator('#quest-summary').innerText(),'已完成 0／1 座');
+ assert.equal(await page.locator('#quest-summary').innerText(),'已完成 0／2 座');
  assert.equal(await page.locator('#bag-stats > div').nth(1).locator('strong').innerText(),'0');
- assert.equal(await page.locator('#quest-shrine-grid .is-development').count(),2);
+ assert.equal(await page.locator('#quest-shrine-grid .is-development').count(),3);
  await page.evaluate(()=>{closeModal();setTestModeUser({uid:'1pI1VKmggjObiF91VeWahkq4Mwn2'})});
  await page.locator('#toggle-test-mode').click();
  assert.equal(await page.evaluate(()=>Chat.isAvailable('taiwan')),true);
- assert.equal(await page.locator('#quest-summary').innerText(),'已完成 0／1 座');
+ assert.equal(await page.locator('#quest-summary').innerText(),'已完成 0／2 座');
  assert.equal(await page.locator('#quest-shrine-grid .is-maintenance').count(),0);
  assert.equal(await page.locator('#quest-shrine-grid .is-development').count(),0);
  await page.evaluate(()=>openModal(SPOTS.find(s=>s.id===301)));
@@ -137,20 +149,21 @@ async function poll(page,fn){for(let i=0;i<500;i++){if(await page.evaluate(fn))r
 
  // Fresh account: only published shrines, independent stamp vs puzzle progress, numeric order.
  await page.evaluate(async()=>{Chat.clear();collected.clear();quests.clear();unlockedStories.clear();switchTab('quest')});
- assert.equal(await page.locator('#quest-shrine-grid .stamp-card').count(),3);
+ assert.equal(await page.locator('#quest-shrine-grid .stamp-card').count(),5);
  assert.deepEqual(await page.locator('#quest-shrine-grid .stamp-name').allTextContents(),await page.evaluate(()=>questShrineEntries().map(e=>e.spot.name)));
- assert.equal(await page.locator('#quest-summary').innerText(),'已完成 0／2 座');
+ assert.equal(await page.locator('#quest-summary').innerText(),'已完成 0／3 座');
  await page.evaluate(()=>openModal(SPOTS.find(s=>s.id===105)));
  assert.equal(await page.locator('#modal-title').innerText(),'岡山神社');
- assert(await page.getByRole('button',{name:'開發中，就要開放了',exact:true}).isDisabled());
- assert.equal(await page.locator('#modal-actions').innerText(),'');
+ assert((await page.locator('#modal-stories').innerText()).includes('請先到此神社打卡'));
+ assert.equal(await page.evaluate(()=>Chat.isAvailable('okayama')),true);
+ assert(await page.locator('#modal-actions').getByRole('button',{name:'重置劇情',exact:true}).isHidden());
  await page.evaluate(()=>closeModal());
  await page.evaluate(()=>openModal(SPOTS.find(s=>s.id===301)));
  assert((await page.locator('#modal-stories').innerText()).includes('請先到此神社打卡'));
  assert.equal(await page.evaluate(()=>Chat.canStart('taiwan')),false);
  await page.evaluate(()=>{closeModal();collected.add(301);renderQuests();openModal(SPOTS.find(s=>s.id===301))});
  assert(await page.getByRole('button',{name:'開始解謎',exact:true}).isEnabled());
- assert.equal(await page.locator('#quest-summary').innerText(),'已完成 0／2 座');
+ assert.equal(await page.locator('#quest-summary').innerText(),'已完成 0／3 座');
  await page.evaluate(()=>{closeModal();renderGallery();switchTab('gallery')});
  assert((await page.locator('#gallery-grid .is-collected').count())>=1);
  await page.evaluate(()=>{switchTab('quest');openModal(SPOTS.find(s=>s.id===301))});
@@ -158,10 +171,10 @@ async function poll(page,fn){for(let i=0;i<500;i++){if(await page.evaluate(fn))r
  await poll(page,()=>Chat.state('taiwan')?.started);
  assert((await page.locator('#quest-shrine-grid').innerText()).includes('進行中'));
  await page.evaluate(()=>{closeModal();Chat.state('taiwan').player={stage:4,index:42,messages:[],tasks:{},completed:true,profile:'burnt'};renderQuests()});
- assert.equal(await page.locator('#quest-summary').innerText(),'已完成 1／2 座');
+ assert.equal(await page.locator('#quest-summary').innerText(),'已完成 1／3 座');
  await page.evaluate(()=>renderBag());
  assert.equal(await page.locator('#bag-stats > div').nth(1).locator('strong').innerText(),'1');
- assert.equal(await page.locator('#quest-total-fill').evaluate(el=>el.style.width),'50%');
+ assert(Math.abs(parseFloat(await page.locator('#quest-total-fill').evaluate(el=>el.style.width))-100/3)<.001);
  assert.equal(await page.locator('#quest-shrine-grid .is-collected').count(),1);
  await page.evaluate(()=>{window.noticeTest=showCheckInNotice(SPOTS.find(s=>s.id===301))});
  assert(!(await page.locator('#checkin-notice').innerText()).includes('已解鎖'));
@@ -173,11 +186,11 @@ async function poll(page,fn){for(let i=0;i<500;i++){if(await page.evaluate(fn))r
  for(let i=0;i<collection.length;i++){
   await page.evaluate(key=>{unlockedStories.set(key,'2026-11-28');renderQuests()},collection[i]);
   assert.equal(await page.evaluate(()=>questShrineEntries().find(e=>e.spot.id===101).completed),i===2);
-  assert.equal(await page.locator('#quest-summary').innerText(),i===2?'已完成 1／2 座':'已完成 0／2 座');
+  assert.equal(await page.locator('#quest-summary').innerText(),i===2?'已完成 1／3 座':'已完成 0／3 座');
   await page.evaluate(()=>renderBag());
   assert.equal(await page.locator('#bag-stats > div').nth(1).locator('strong').innerText(),i===2?'1':'0');
  }
- assert.equal(await page.locator('#quest-total-fill').evaluate(el=>el.style.width),'50%');
+ assert(Math.abs(parseFloat(await page.locator('#quest-total-fill').evaluate(el=>el.style.width))-100/3)<.001);
  assert((await page.locator('#quest-shrine-grid .stamp-card').first().innerText()).includes('已完成'));
  // The check must not write new quest progress or change the original calendar conditions.
  assert.equal(await page.evaluate(()=>quests.size),0);
@@ -197,7 +210,7 @@ async function poll(page,fn){for(let i=0;i<500;i++){if(await page.evaluate(fn))r
  await page.getByRole('button',{name:'知道了',exact:true}).click();await page.evaluate(()=>pendingCheck);
  assert(await page.locator('#story').evaluate(el=>el.classList.contains('open')));
  await page.evaluate(()=>{closeStory();renderQuests()});
- assert.equal(await page.locator('#quest-summary').innerText(),'已完成 0／2 座');
+ assert.equal(await page.locator('#quest-summary').innerText(),'已完成 0／3 座');
  await page.evaluate(()=>{const spot=SPOTS.find(s=>s.id===301);window.pendingCheck=processCheckIn(spot.lat,spot.lng)});
  await page.locator('#checkin-notice').waitFor({state:'visible'});
  assert((await page.locator('#checkin-notice').innerText()).includes('任務需要前往指定地點'));

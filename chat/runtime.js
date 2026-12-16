@@ -14,6 +14,7 @@ function createChatRuntime(config) {
 const CHAT_WAIT_MS = config.timing?.waitMs ?? 3000;
 
 let chatRewardDeadline = null;
+let chatCompletionDeadline = null;
 const CHAT_DELETE_MS = config.timing?.deleteMs ?? 60;
 
 const CHAT_TYPE_MS = config.timing?.typeMs ?? 100;
@@ -22,6 +23,7 @@ let chatEditStartedAt = null;
 const CHAT_DEFAULT_TYPING_SECONDS = 7;
 
 let chatTaskSaving = false;
+let deviceProgressSaving = false;
 let chatSaveQueue = Promise.resolve();
 let chatPlayerTimer;
 let chatBlankDeadline = null; // 僅存於本次觀看，不存檔；離開即重新計時。
@@ -32,6 +34,8 @@ let chatRenderKey = '';
 let chatLoadError = '';
 let chatSaveError = false;
 let chatNextLoading = false;
+let chatButtonPending = null;
+let chatButtonError = '';
 const chatTranslations = new Set();
 
 async function loadChatStage(stage) {
@@ -52,23 +56,25 @@ async function loadChatStage(stage) {
   const ids = new Set();
   const rows = csvToObjects(source).map(row => {
     const seconds = row['秒數']?.trim() || '';
-    const result = { id: row['編號'], type: row['類型'].toLowerCase(), a: row['訊息A'], b: row['訊息B'], red: row['紅字'] || '', seconds: seconds === '' ? CHAT_DEFAULT_TYPING_SECONDS : Number(seconds) };
-    if (!result.id || ids.has(result.id) || !['npc', 'os', 'player', 'hint', 'hint_read', 'blank', 'think', 'click_delete', 'type', 'end'].includes(result.type) || (!['blank', 'think', 'end'].includes(result.type) && !result.a)) {
+    const type = row['類型'].toLowerCase();
+    const result = { id: row['編號'], type: type === 'hint_read' ? 'hint' : type === 'button_unblock' ? 'button_nonblock' : type, a: row['訊息A'], b: row['訊息B'], red: row['紅字'] || '', seconds: seconds === '' ? CHAT_DEFAULT_TYPING_SECONDS : Number(seconds) };
+    if (!result.id || ids.has(result.id) || !['npc', 'os', 'player', 'hint', 'blank', 'think', 'click_delete', 'type', 'end', 'button_block', 'button_nonblock', 'choose'].includes(result.type) || (!['blank', 'think', 'end'].includes(result.type) && !result.a)) {
       throw new Error(`${path} 編號 ${result.id || '空白'} 的類型、文字或編號不正確`);
     }
     if (['npc', 'blank', 'think'].includes(result.type) && (!Number.isFinite(result.seconds) || result.seconds < 0 || (['blank', 'think'].includes(result.type) && seconds === ''))) {
       throw new Error(`${path} 編號 ${result.id} 的秒數必須是非負數`);
     }
+    if (result.type === 'choose' && !result.b) throw new Error(`${path} 編號 ${result.id} 的 choose 缺少訊息B`);
     ids.add(result.id);
     return result;
   });
   if (!rows.length) throw new Error(`${path} 沒有劇情內容`);
-  if (!['hint', 'hint_read', 'end'].includes(rows.at(-1).type)) throw new Error(`${path} 必須以 hint、hint_read 或 end 結束`);
-  if (rows.slice(0, -1).some(row => ['hint', 'hint_read', 'end'].includes(row.type))) throw new Error(`${path} 結束指令之後不能再有內容`);
+  if (!['hint', 'end'].includes(rows.at(-1).type)) throw new Error(`${path} 必須以 hint 或 end 結束`);
+  if (rows.slice(0, -1).some(row => ['hint', 'end'].includes(row.type))) throw new Error(`${path} 結束指令之後不能再有內容`);
   const stageConfig = config.stages[stage - 1];
-  if (rows.at(-1).type === 'hint' && !stageConfig.task) throw new Error(`${path} 的 hint 缺少任務設定`);
+  if (rows.at(-1).type === 'hint' && !stageConfig.task && typeof stageConfig.isComplete !== 'function') throw new Error(`${path} 的 hint 缺少任務或完成條件設定`);
   if (rows.at(-1).type === 'end' && !stageConfig.onEnd) throw new Error(`${path} 的 end 缺少結束處理`);
-  for (const events of [stageConfig.enter, stageConfig.after, stageConfig.edits]) {
+  for (const events of [stageConfig.enter, stageConfig.after, stageConfig.edits, stageConfig.buttons, stageConfig.buttonVisible]) {
     for (const id of Object.keys(events || {})) if (!ids.has(id)) throw new Error(`${path} 的事件指向不存在的列 ${id}`);
   }
   return rows;
@@ -92,12 +98,17 @@ function persistChat() {
 }
 
 function stopChat() {
+  config.onStop?.();
+  chatLoadedState = null;
   photoPresentation?.cancel();
   chatRewardDeadline = null;
+  chatCompletionDeadline = null;
+  document.getElementById(`${dialogId}-complete`)?.close();
   clearInterval(chatPlayerTimer);
   resetChatBlankWait();
   chatLoadToken++;
-  chatLoadedState = null;
+  chatButtonPending = null;
+  chatButtonError = '';
   chatRows = [];
   chatRenderKey = '';
   chatLoadError = '';
@@ -164,6 +175,7 @@ function renderChatLoadFailure() {
 
 function prepareChatRow(time, first = false) {
   resetChatBlankWait();
+  consumeChatButtons();
   enterCurrentRow();
   const player = stateRef.state.player;
   const row = chatRows[player.index];
@@ -178,11 +190,60 @@ function prepareChatRow(time, first = false) {
   }
 }
 
+// Nonblocking controls remain available for the rest of this stage, without becoming messages.
+function consumeChatButtons() {
+  const p = stateRef.state?.player;
+  if (!p || p.gate || p.completed) return false;
+  let changed = false;
+  while (chatRows[p.index]?.type === 'button_nonblock') {
+    const row = chatRows[p.index];
+    runRowHook('enter', row);
+    runRowHook('after', row);
+    p.index++;
+    changed = true;
+  }
+  return changed;
+}
+
+async function activateChatButton(row) {
+  const state = stateRef.state, p = state?.player;
+  const stage = p?.stage, index = p?.index, token = chatLoadToken, owner = window._firebaseUser;
+  const handler = config.stages[stage - 1]?.buttons?.[row.id];
+  if (!p || p.gate || p.completed || state !== chatLoadedState || chatButtonPending || chatStateSaving || !handler
+    || config.stages[stage - 1]?.buttonVisible?.[row.id]?.(p) === false) return;
+  const pending = {};
+  chatButtonPending = pending;
+  chatButtonError = '';
+  renderChatPlayer(true);
+  try {
+    const result = await handler(effectsFor(p), { rowId: row.id, stage });
+    if (state !== stateRef.state || token !== chatLoadToken || owner !== window._firebaseUser || p.stage !== stage || p.index !== index) return;
+    // Blocking events must explicitly confirm completion; cancellation/errors keep this row.
+    if (row.type === 'button_block' && (result === true || result?.status === 'completed')) {
+      runRowHook('after', row);
+      p.index++;
+      prepareChatRow(Date.now());
+    }
+    await persistChat();
+  } catch (error) {
+    if (state === stateRef.state && token === chatLoadToken) {
+      chatButtonError = '事件未完成，請再試一次。';
+      console.error('聊天室按鈕事件失敗', error);
+    }
+  } finally {
+    if (chatButtonPending === pending) {
+      chatButtonPending = null;
+      renderChatPlayer(true);
+    }
+  }
+}
+
 function tickChat() {
   if (chatStateSaving || stateRef.state !== chatLoadedState || !chatLoadedState?.player) return;
   const p = chatLoadedState.player;
   if (!p.gate && !p.completed) enterCurrentRow();
-  let changed = false;
+  let changed = consumeChatButtons();
+  if (changed) prepareChatRow(Date.now());
   // 以預定送達時間推算，不因切頁或背景計時器延遲而重新等待。
   while (!p.gate && ['npc', 'think'].includes(chatRows[p.index]?.type) && p.dueAt && Date.now() >= p.dueAt) {
     const row = chatRows[p.index];
@@ -239,6 +300,7 @@ function tickChat() {
   renderChatPlayer();
   renderChatEnding();
   tickChatRewardNotice();
+  tickChatCompletionNotice();
 }
 
 function chatAction(label, action) {
@@ -250,18 +312,20 @@ function chatAction(label, action) {
   return button;
 }
 
-function completeChatStep() {
+function completeChatStep(choice) {
   const p = stateRef.state?.player;
   if (!p || stateRef.state !== chatLoadedState || chatStateSaving) return;
   const row = chatRows[p.index];
   if (p.completed) return;
-  const sentReply = !p.gate && row?.type === 'player';
+  const sentReply = !p.gate && ['player', 'choose'].includes(row?.type);
+  if (!p.gate && row?.type === 'choose' && !['a', 'b'].includes(choice)) return;
   if (p.gate) {
     p.gate = false;
     p.unread = false;
     prepareChatRow(Date.now());
-  } else if (row?.type === 'os' || row?.type === 'player') {
-    if (row.type === 'player') p.messages.push({ key: `${p.stage}:${row.id}`, type: 'player', a: row.a, b: '', red: row.red });
+  } else if (['os', 'player', 'choose'].includes(row?.type)) {
+    if (row.type === 'choose') (p.choices ||= {})[`${p.stage}:${row.id}`] = choice;
+    if (row.type === 'player' || row.type === 'choose') p.messages.push({ key: `${p.stage}:${row.id}`, type: 'player', a: row.type === 'choose' ? row[choice] : row.a, b: '', red: row.red });
     runRowHook('after', row);
     p.index++;
     prepareChatRow(Date.now());
@@ -279,7 +343,7 @@ function completeChatStep() {
 async function nextChatStage() {
   const state = stateRef.state;
   const p = state?.player;
-  if (chatNextLoading || !p || p.gate || chatRows[p.index]?.type !== 'hint' || !isChatTaskComplete()) return;
+  if (chatNextLoading || !p || p.gate || chatRows[p.index]?.type !== 'hint' || !isChatRequirementComplete()) return;
   chatNextLoading = true;
   renderChatPlayer(true);
   try {
@@ -317,8 +381,9 @@ function renderChatPlayer(force = false) {
   const row = chatRows[p.index];
   const typing = !p.gate && ['npc', 'think'].includes(row?.type) && p.typingAt > 0 && Date.now() >= p.typingAt && Date.now() < p.dueAt;
   const editText = chatEditText(row, p);
-  const taskComplete = row?.type === 'hint' && isChatTaskComplete();
-  const key = JSON.stringify([p.stage, p.index, p.messages.length, p.gate, typing, p.deleting, taskComplete, chatLoadError, chatSaveError, chatNextLoading]);
+  const taskComplete = row?.type === 'hint' && isChatRequirementComplete();
+  const hiddenButtons = Object.entries(config.stages[p.stage - 1]?.buttonVisible || {}).filter(([, visible]) => visible(p) === false).map(([id]) => id);
+  const key = JSON.stringify([p.stage, p.index, p.messages.length, p.gate, typing, p.deleting, taskComplete, chatLoadError, chatSaveError, chatNextLoading, !!chatButtonPending, chatButtonError, hiddenButtons]);
   if (!force && key === chatRenderKey) {
     const draft = dialog.querySelector('.chat-scripted-draft');
     if (draft) updateChatDraft(draft, editText, row?.red);
@@ -384,6 +449,22 @@ function renderChatPlayer(force = false) {
     error.textContent = '進度尚未儲存，請確認網路並重試。';
     options.append(error, chatAction('重試儲存', () => persistChat()));
   }
+  if (!p.gate && !p.completed) {
+    for (const control of chatRows.slice(0, p.index + 1).filter((item, index) =>
+      item.type === 'button_nonblock' && index < p.index || item.type === 'button_block' && index === p.index)) {
+      if (hiddenButtons.includes(control.id)) continue;
+      const button = chatAction('', () => activateChatButton(control));
+      renderChatHighlightedText(button, control.a, control.red);
+      button.classList.add('chat-event-button');
+      button.dataset.rowId = control.id;
+      button.disabled = !!chatButtonPending || chatStateSaving || typeof config.stages[p.stage - 1]?.buttons?.[control.id] !== 'function';
+      options.appendChild(button);
+    }
+    if (chatButtonError) {
+      const error = document.createElement('p');
+      error.setAttribute('role', 'alert'); error.textContent = chatButtonError; options.appendChild(error);
+    }
+  }
   if (p.gate) options.append('讀完上方訊息後，請點擊「確認已讀」。');
   else if (row?.type === 'os') {
     const os = chatAction(`${row.a}\n\n點擊繼續 ▼`, completeChatStep);
@@ -395,6 +476,14 @@ function renderChatPlayer(force = false) {
     const reply = chatAction('', completeChatStep);
     renderChatHighlightedText(reply, row.a, row.red);
     options.appendChild(reply);
+  }
+  else if (row?.type === 'choose') {
+    const choices = document.createElement('div'); choices.className = 'chat-choices';
+    for (const field of ['a', 'b']) {
+      const button = chatAction('', () => completeChatStep(field));
+      renderChatHighlightedText(button, row[field], row.red); choices.appendChild(button);
+    }
+    options.appendChild(choices);
   }
   else if (row?.type === 'click_delete' && p.deleting !== `${p.stage}:${row.id}`) {
     const button = chatAction('', () => {
@@ -412,9 +501,9 @@ function renderChatPlayer(force = false) {
     updateChatDraft(draft, editText, row.red);
     options.appendChild(draft);
   }
-  else if (['hint', 'hint_read'].includes(row?.type)) {
+  else if (row?.type === 'hint') {
     const hint = document.createElement('p');
-    if (taskComplete) hint.textContent = '已完成任務目標。';
+    if (taskComplete) hint.textContent = config.stages[p.stage - 1]?.hintCompleteText || '已完成任務目標。';
     else renderChatHighlightedText(hint, row.a, row.red);
     options.appendChild(hint);
     if (taskComplete) {
@@ -428,7 +517,7 @@ function renderChatPlayer(force = false) {
       notice.setAttribute('role', 'status');
       options.appendChild(notice);
     }
-  } else if (!['blank', 'end'].includes(row?.type)) options.append(row ? '等待對方的訊息…' : '本階段對話已結束');
+  } else if (!['blank', 'end', 'button_block'].includes(row?.type)) options.append(row ? '等待對方的訊息…' : '本階段對話已結束');
 }
 
 function updateChatDraft(draft, text, red = '') {
@@ -451,6 +540,7 @@ function isChatConversationVisible() {
 
 document.addEventListener('visibilitychange', () => {
   chatRewardDeadline = null;
+  chatCompletionDeadline = null;
   resetChatBlankWait();
   if (document.hidden) photoPresentation?.cancel();
   else {
@@ -459,7 +549,7 @@ document.addEventListener('visibilitychange', () => {
     if (root?.open && !root.querySelector('[data-screen="profile-photo"]').hidden) photoPresentation?.open();
   }
 });
-window.addEventListener('pagehide', () => { chatRewardDeadline = null; resetChatBlankWait(); photoPresentation?.cancel(); });
+window.addEventListener('pagehide', () => { chatCompletionDeadline = null; chatRewardDeadline = null; resetChatBlankWait(); photoPresentation?.cancel(); });
 window.addEventListener('pageshow', () => { chatRewardDeadline = null; tickChat(); });
 
 // 使用文字節點，CSV 內容不作為 HTML；每一處完全相同的字串都標色。
@@ -481,21 +571,61 @@ function renderChatHighlightedText(target, value, red = '') {
 
 function activateChatTask() {
   const p = stateRef.state?.player;
-  const taskConfig = p && config.stages[p.stage - 1]?.task;
-  if (!taskConfig) return;
-  p.tasks ||= {};
-  if (!p.tasks[taskConfig.id]) {
-    p.tasks[taskConfig.id] = { activatedAt: Date.now(), completedAt: null };
-    persistChat();
+  if (!p) return;
+  const taskConfig = config.stages[p.stage - 1]?.task;
+  let changed = false;
+  if (taskConfig) {
+    p.tasks ||= {};
+    if (!p.tasks[taskConfig.id]) {
+      p.tasks[taskConfig.id] = { activatedAt: Date.now(), completedAt: null };
+      changed = true;
+    }
   }
-  runStageHook('onHint');
-  refreshChatTaskRadar();
+  const effectChanged = runStageHook('onHint');
+  if (changed || effectChanged) persistChat();
+  if (taskConfig) refreshChatTaskRadar();
 }
 
 function isChatTaskComplete() {
   const p = stateRef.state?.player;
   const taskConfig = p && config.stages[p.stage - 1]?.task;
   return !!(taskConfig && p.tasks?.[taskConfig.id]?.completedAt);
+}
+
+function isChatRequirementComplete() {
+  const p = stateRef.state?.player;
+  if (!p || deviceProgressSaving || chatSaveError) return false;
+  const stage = config.stages[p.stage - 1];
+  return typeof stage?.isComplete === 'function' ? !!stage.isComplete(p) : isChatTaskComplete();
+}
+
+async function recordDeviceProgress(key, expectedState, { removeItem } = {}) {
+  const state = stateRef.state, owner = window._firebaseUser;
+  if (!owner || !state?.player || state !== expectedState || !Chat.isAvailable(config.id)
+    || deviceProgressSaving || chatStateSaving || chatChapterBusy) return false;
+  deviceProgressSaving = true;
+  try {
+    await chatSaveQueue;
+    if (state !== stateRef.state || owner !== window._firebaseUser) return false;
+    const progress = state.player.deviceProgress ||= {};
+    const wasComplete = !!progress[key];
+    if (wasComplete && !removeItem) return true;
+    const item = removeItem && window.items?.get(removeItem);
+    const bagOrder = [...(window.bagOrder || [])];
+    if (!wasComplete) progress[key] = Date.now();
+    if (item) { window.items.delete(removeItem); renderBag(); }
+    await persistChat();
+    if (state !== stateRef.state || owner !== window._firebaseUser) return false;
+    if (chatSaveError) {
+      if (!wasComplete) delete progress[key];
+      if (item) { window.items.set(removeItem, item); window.bagOrder = bagOrder; renderBag(); }
+      return false;
+    }
+    return true;
+  } finally {
+    deviceProgressSaving = false;
+    if (state === stateRef.state && owner === window._firebaseUser) renderChatPlayer(true);
+  }
 }
 
 function activeChatTaskTarget() {
@@ -583,26 +713,16 @@ function showChatMemoryNotice() {
     renderBag();
     persistChat();
   }
-  let dialog = document.getElementById(noticeId);
-  if (dialog) dialog.remove();
-  dialog = document.createElement('dialog');
-  dialog.id = noticeId;
-  dialog.className = 'chat-memory-dialog';
-  dialog.setAttribute('aria-label', '獲得物品');
-  dialog.dataset.chatRewardNotice = config.id;
-  const text = document.createElement('p');
-  text.textContent = '你收到了一個物品，去行囊看看吧。';
   const acknowledge = () => {
     if (stateRef.state === state && state.player.rewardNotice) {
       state.player.rewardNotice = false;
       persistChat();
     }
   };
-  dialog.append(text, chatAction('知道了', () => { acknowledge(); dialog.close(); }));
-  dialog.addEventListener('cancel', acknowledge);
-  dialog.addEventListener('close', acknowledge);
-  document.body.appendChild(dialog);
-  dialog.showModal();
+  GoShinNotice.show({
+    id: noticeId, ariaLabel: '獲得物品', data: { chatRewardNotice: config.id },
+    message: '你收到了一個物品，去行囊看看吧。', onClose: acknowledge,
+  });
 }
 
 function appendChatMemoryItem(list) {
@@ -666,6 +786,19 @@ function tickChatRewardNotice() {
   if (Date.now() >= chatRewardDeadline) showChatMemoryNotice();
 }
 
+function tickChatCompletionNotice() {
+  const state = stateRef.state, p = state?.player;
+  if (!config.completionNotice || !p?.completionNoticePending) { chatCompletionDeadline = null; return; }
+  if (document.hidden || chatSaveError || chatStateSaving || document.getElementById(`${dialogId}-complete`)?.open) return;
+  if (chatCompletionDeadline === null) chatCompletionDeadline = Date.now() + (config.completionNotice.delayMs || 0);
+  if (Date.now() < chatCompletionDeadline) return;
+  GoShinNotice.show({ id: `${dialogId}-complete`, message: config.completionNotice.message, onClose: () => {
+    if (state === stateRef.state && state === chatLoadedState && p.completionNoticePending) {
+      p.completionNoticePending = false; persistChat();
+    }
+  } });
+}
+
 // ── 共用介面：入口、對話、個人頁與測試選單 ──
 function renderChatEntry(box) {
   box.replaceChildren();
@@ -688,32 +821,33 @@ async function ensureChat(button) {
   const next = { version: 1, started: true, startedAt: new Date().toISOString() };
   const saved = await changeChat(next, button);
   if (!saved || stateRef.state !== next) return;
-  document.getElementById(startNoticeId)?.close();
-  const dialog = document.createElement('dialog'); dialog.id = startNoticeId; dialog.className = 'chat-memory-dialog';
-  dialog.dataset.chatStartNotice = config.id;
-  dialog.setAttribute('aria-label', '聊天室已建立');
-  const text = document.createElement('p'); text.textContent = '請到行囊裡打開聊天室，開始解謎。';
-  dialog.append(text, chatAction('知道了', () => dialog.close()));
-  dialog.addEventListener('close', () => dialog.remove(), { once: true });
-  document.body.appendChild(dialog); dialog.showModal();
+  GoShinNotice.show({
+    id: startNoticeId, ariaLabel: '聊天室已建立', data: { chatStartNotice: config.id },
+    message: '請到行囊裡打開聊天室，開始解謎。',
+  });
 }
 
-async function changeChat(next, button) {
-  if (chatStateSaving) return;
+async function changeChat(next, button, prepare = null) {
+  if (chatStateSaving || deviceProgressSaving) return;
   chatStateSaving = true;
   button.disabled = true;
   const owner = window._firebaseUser;
   const previous = stateRef.state;
   await chatSaveQueue;
   if (!owner || owner !== window._firebaseUser || previous !== stateRef.state) { chatStateSaving = false; button.disabled = false; return false; }
+  const previousItems = prepare ? new Map(window.items) : null;
+  const previousBagOrder = prepare ? [...(window.bagOrder || [])] : null;
   stateRef.state = next;
   const box = document.getElementById('modal-stories');
   box.querySelector('.chat-save-error')?.remove();
   try {
     if (!window.saveProgress || !owner) throw new Error('尚未登入');
+    prepare?.(next);
     await window.saveProgress();
     if (owner !== window._firebaseUser) return;
     if (previous !== next) {
+      if (config.radar) window.GoShinRadar?.close();
+      if (config.checklist) window.GoShinChecklist?.close();
       stopChat();
       refreshChatTaskRadar();
       document.getElementById(dialogId)?.close();
@@ -721,11 +855,17 @@ async function changeChat(next, button) {
     if (previous !== next) {
       document.getElementById(rewardId)?.close();
       document.getElementById(noticeId)?.close();
+      document.getElementById(startNoticeId)?.close();
     }
     renderBag();
   } catch (error) {
     if (owner !== window._firebaseUser) return;
     stateRef.state = previous;
+    if (previousItems) {
+      window.items = previousItems;
+      window.bagOrder = previousBagOrder;
+      renderBag();
+    }
     const notice = document.createElement('p');
     notice.className = 'chat-save-error';
     notice.setAttribute('role', 'alert');
@@ -751,7 +891,8 @@ async function openChat(conversation = false) {
   if (!stateRef.state?.started) return;
   const openingState = stateRef.state;
   Chat.closeViews();
-  if (Chat.isAvailable(config.id)) await startChat();
+  // 開啟共用聊天室時，才啟動所有已建立角色的首訊計時。
+  await Chat.startConversations();
   if (conversation && !Chat.isAvailable(config.id)) return;
   if (stateRef.state !== openingState || !stateRef.state?.started) return;
   let dialog = document.getElementById(dialogId);
@@ -874,12 +1015,15 @@ function openChatChapterMenu() {
     dialog.setAttribute('aria-label', '測試章節選擇');
     dialog.innerHTML = '<h2>測試章節選擇</h2><p>跳章會取代目前劇情進度，清除後續進度與「回憶」。一般集章及其他道具會保留。</p><div class="chat-chapter-buttons"></div><p class="chat-chapter-status" role="status"></p>';
     const choices = dialog.querySelector('.chat-chapter-buttons');
-    const labels = ['重置', ...config.stages.map(s => s.label)];
-    if (config.stages.at(-1).onEnd) labels.push('完結');
-    labels.forEach((label, index) => {
-      const button = chatAction(label, () => selectChatChapter(index, dialog));
-      choices.appendChild(button);
+    choices.appendChild(chatAction('重置', () => selectChatChapter(0, dialog)));
+    config.stages.forEach((stage, index) => {
+      const chapter = index + 1;
+      choices.appendChild(chatAction(stage.label, () => selectChatChapter(chapter, dialog)));
+      for (const checkpoint of config.testCheckpoints || []) {
+        if (checkpoint.stage === chapter) choices.appendChild(chatAction(checkpoint.label, () => selectChatChapter(chapter, dialog, checkpoint)));
+      }
     });
+    if (config.stages.at(-1).onEnd) choices.appendChild(chatAction('完結', () => selectChatChapter(config.stages.length + 1, dialog)));
     dialog.appendChild(chatAction('取消', () => { if (!chatChapterBusy) dialog.close(); }));
     dialog.addEventListener('cancel', event => { if (chatChapterBusy) event.preventDefault(); });
     document.body.appendChild(dialog);
@@ -888,8 +1032,9 @@ function openChatChapterMenu() {
   if (!dialog.open) dialog.showModal();
 }
 
-async function selectChatChapter(chapter, dialog) {
+async function selectChatChapter(chapter, dialog, checkpoint = null) {
   if (!isTestMode() || chatChapterBusy || chatStateSaving || (!Number.isInteger(chapter) || chapter < 0 || chapter > config.stages.length + 1)) return;
+  if (checkpoint && (!config.testCheckpoints?.includes(checkpoint) || checkpoint.at !== 'hint' || checkpoint.stage !== chapter)) return;
   chatChapterBusy = true;
   const owner = window._firebaseUser;
   const buttons = dialog.querySelectorAll('button');
@@ -897,11 +1042,16 @@ async function selectChatChapter(chapter, dialog) {
   const status = dialog.querySelector('.chat-chapter-status');
   status.textContent = '準備章節中…';
   try {
-    const next = chapter === 0 ? null : chapter === 1 ? { version: 3, unlocked: true, started: false } : await buildChapterState(chapter);
+    const next = checkpoint ? await buildChapterState(chapter, { atHint: true })
+      : chapter === 0 ? null : chapter === 1 ? { version: 3, unlocked: true, started: false } : await buildChapterState(chapter);
     if (!owner || owner !== window._firebaseUser) throw new Error('登入狀態已變更，請重新開啟選單');
     // 跳章沿用聊天室建立時間，避免測試時改變列表順序。
     if (next && stateRef.state?.startedAt) next.startedAt = stateRef.state.startedAt;
-    const saved = await changeChat(next, document.createElement('button'));
+    const saved = await changeChat(next, document.createElement('button'), checkpoint || config.rebuild
+      ? state => {
+        if (checkpoint) { runStageHook('onHint', state.player); checkpoint.prepare?.(effectsFor(state.player)); }
+        config.rebuild?.(effectsFor(state?.player || {}), state?.player);
+      } : null);
     if (!saved) throw new Error('未能儲存，原進度已保留，請重試');
     dialog.close();
     if (next?.started) await startChat();
@@ -1034,6 +1184,8 @@ function effectsFor(player, replay = false) {
       window.items.set(name, { ...details, spotId: config.spotId, date: toDateKey(new Date()), acquiredAt: new Date().toISOString() });
       renderBag();
     },
+    removeItem(name) { if (!replay && window.items?.delete(name)) renderBag(); },
+    setDeviceProgress(key, value = Date.now()) { (player.deviceProgress ||= {})[key] = value; },
     setName(name) { player.nickname = name; if (!replay) renderChatNickname(); },
     setProfile(id) { profileView.validate(id); player.profile = id; },
     removeConversation() {
@@ -1051,8 +1203,10 @@ function effectsFor(player, replay = false) {
       player.completed = true;
       player.rewardDelayMs = rewardDelayMs;
       if (config.reward && !player.memory) player.rewardNotice = true;
+      if (config.completionNotice) player.completionNoticePending = true;
       if (!replay) {
         chatRewardDeadline = Date.now() + rewardDelayMs;
+        if (config.completionNotice) chatCompletionDeadline = Date.now() + (config.completionNotice.delayMs || 0);
         renderBag();
         if (typeof currentModalIsQuest !== 'undefined' && currentModalIsQuest && currentModalSpot?.id === config.spotId) renderModalStories(currentModalSpot);
       }
@@ -1083,11 +1237,10 @@ function enterCurrentRow() {
   const p = stateRef.state?.player;
   if (!p || p.completed) return;
   const row = chatRows[p.index];
-  if (!row) throw new Error('劇情意外到達檔尾，缺少 hint、hint_read 或 end，或存檔索引無效');
+  if (!row) throw new Error('劇情意外到達檔尾，缺少 hint 或 end，或存檔索引無效');
   runRowHook('enter', row);
   if (p.gate) return;
   if (row.type === 'hint') activateChatTask();
-  if (row.type === 'hint_read' && runStageHook('onHint')) persistChat();
   if (row.type === 'end' && !p.ended) {
     p.dueAt = p.typingAt = 0;
     p.ended = true;
@@ -1095,7 +1248,7 @@ function enterCurrentRow() {
     persistChat();
   }
 }
-async function buildChapterState(chapter) {
+async function buildChapterState(chapter, { atHint = false } = {}) {
   const last = config.stages.length;
   const selected = Math.min(chapter, last);
   const [stages] = await Promise.all([
@@ -1103,26 +1256,28 @@ async function buildChapterState(chapter) {
   ]);
   const missing = stages.findIndex(rows => !rows);
   if (missing !== -1) throw new Error(`第 ${missing + 1} 章檔案尚未提供`);
+  if (atHint && stages.at(-1).at(-1).type !== 'hint') throw new Error('此章沒有提示節點');
   const now = Date.now();
   const player = { stage: 1, index: 0, messages: [], tasks: {}, effects: {}, profile: config.initialProfile, nickname: config.name || '', unread: false, gate: false, dueAt: 0, typingAt: 0 };
   for (let stage = 1; stage <= selected; stage++) {
     player.stage = stage;
     runStageHook('onStart', player, true);
-    if (stage === chapter) break;
-    for (const row of stages[stage - 1]) {
+    if (stage === chapter && !atHint) break;
+    const replayRows = atHint && stage === selected ? stages[stage - 1].slice(0, -1) : stages[stage - 1];
+    for (const row of replayRows) {
       runRowHook('enter', row, player, true);
-      if (['npc', 'player', 'type'].includes(row.type)) player.messages.push({ key: `${stage}:${row.id}`, type: row.type === 'npc' ? 'npc' : 'player', a: row.a, b: row.type === 'player' ? '' : row.b, red: row.red });
+      if (['npc', 'player', 'type', 'choose'].includes(row.type)) player.messages.push({ key: `${stage}:${row.id}`, type: row.type === 'npc' ? 'npc' : 'player', a: row.a, b: ['player', 'choose'].includes(row.type) ? '' : row.b, red: row.red });
       runRowHook('after', row, player, true);
       if (row.type === 'hint') {
         const task = config.stages[stage - 1].task;
-        player.tasks[task.id] = { activatedAt: now, completedAt: now };
+        if (task) player.tasks[task.id] = { activatedAt: now, completedAt: now };
         runStageHook('onHint', player, true);
       }
       if (row.type === 'end') runStageHook('onEnd', player, true);
     }
   }
   player.stage = selected;
-  player.index = chapter > last ? stages.at(-1).length - 1 : 0;
+  player.index = atHint || chapter > last ? stages.at(-1).length - 1 : 0;
   const first = stages.at(-1)[player.index];
   if (!player.completed && ['npc', 'think'].includes(first.type)) {
     player.typingAt = now + CHAT_WAIT_MS;
@@ -1133,7 +1288,13 @@ async function buildChapterState(chapter) {
 return {
   config,
   get state() { return stateRef.state; },
-  get busy() { return chatTaskSaving || chatStateSaving || chatChapterBusy; },
+  get busy() { return chatTaskSaving || chatStateSaving || chatChapterBusy || deviceProgressSaving; },
+  recordDeviceProgress,
+  hasReachedHint(stage) {
+    const p = stateRef.state?.player;
+    return !!p && (p.stage > stage || (p.stage === stage && stateRef.state === chatLoadedState
+      && !p.gate && chatRows[p.index]?.type === 'hint'));
+  },
   start: startChat, stop: stopChat, open: openChat, renderEntry: renderChatEntry,
   chapters: openChatChapterMenu, target: activeChatTaskTarget, completeTask: completeChatTask,
   appendReward: appendChatMemoryItem, renderList: renderChatList,
@@ -1141,7 +1302,7 @@ return {
   refreshTestMode() {
     if (!isTestMode()) document.getElementById(chaptersId)?.close();
     if (!Chat.isAvailable(config.id)) { stopChat(); document.getElementById(dialogId)?.close(); }
-    else if (stateRef.state?.started) startChat();
+    else if (stateRef.state?.player) startChat();
     renderChatList();
   },
 };

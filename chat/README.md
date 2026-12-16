@@ -27,11 +27,13 @@ Chat.register({
 
 | 類型 | 行為 |
 |---|---|
-| npc | 自動送出A，B為可切換翻譯；先等3秒，再輸入指定秒數。空白預設7秒，0為不顯示輸入動畫。新聊天室首則只等3秒。 |
+| npc | 自動送出A，B為可切換翻譯；先等3秒，再輸入指定秒數。空白預設7秒，0為不顯示輸入動畫。按開始解謎只建立紀錄；開啟共用聊天室時才啟動首訊計時，首則只等3秒，不必先點進該角色對話。 |
 | player | 點擊送出A，不自動送出。 |
+| choose | 顯示 A／B 兩個玩家選項，選定後只送出該句，再接下一列；B 不作翻譯，暫無分支。 |
 | os | 點擊繼續的旁白，不加入訊息紀錄。 |
 | hint | 本階段停止，顯示A，啟用本階段task，完成後顯示下一階段入口。 |
-| hint_read | 在輸入區顯示A並停止。目前只提供提示展示，閱讀完成條件尚未接入，不啟用GPS任務。 |
+| button_block | 操作區顯示訊息A事件按鈕，等待事件明確回報完成後才繼續下一列。 |
+| button_nonblock | 操作區顯示訊息A事件按鈕，立即繼續下一列；按鈕保留至本章結束，不送出玩家訊息。 |
 | end | 本階段停止，不增加可見文字，呼叫本階段onEnd。不以EOF自動破關。 |
 | blank | 無輸出，秒數必填。需在可見對話內等完整時間，離開重算。 |
 | think | 只顯示輸入中而不送訊息；秒數必填，仍先等3秒。 |
@@ -95,3 +97,33 @@ verify核對四章演出與重構前的185個基準點；lifecycle驗證第二�
 若代理執行環境啟動 Chrome 時中止，可在 Finder 雙擊 `tests/chat/run-local.command`，從一般 Terminal 執行相同測試。腳本優先使用 PATH 中的 Node 與專案 Playwright，找不到時嘗試 ChatGPT 隨附版本；亦可使用 NODE_BINARY、PLAYWRIGHT_MODULE、CHROME_PATH 指定位置。隨附版本路徑可能隨 ChatGPT 更新改變。
 
 已從 Terminal 啟動獨立 CDP 測試 Chrome 時，設定 `CHROME_CDP_URL=http://127.0.0.1:9222` 再執行 `node tests/chat/run.cjs`，可連接既有瀏覽器執行測試與截圖。此選項只更改測試的瀏覽器連接方式。請使用獨立測試設定檔。
+
+測試選單可透過 `testCheckpoints: [{ label: '第一章（剛獲得道具）', stage: 1, at: 'hint' }]` 新增章內節點。此選項重建該章提示之前的對話、停在 hint／hint_read，並執行 onHint 發放缺少的道具。觀看與任務紀錄從空白重建，既有道具、集章與聊天室建立時間保留；狀態與道具一併儲存，失敗則回復原紀錄。不需要建立下一章劇本。
+
+## 事件按鈕
+
+`button_block`、`button_nonblock` 共用操作區的按鈕外觀，依 CSV 順序排列；後接 `hint` 時按鈕在上、提示在下。`button_unblock` 相容為 `button_nonblock`。NPC 段落後仍先確認已讀，才顯示事件按鈕。按鈕不加入對話泡泡，也不代表玩家發言。
+
+每章以 `buttons: { '列ID': async (api, { rowId, stage }) => ... }` 綁定可重複呼叫的事件。未綁定時按鈕停用；事件進行中鎖定事件按鈕以避免重複觸發。阻擋型必須回傳 `true` 或 `{status: 'completed'}` 才會前進，取消或拋錯留在原列；非阻擋型不改變主劇本位置。重置、重新載入或切換帳號後，舊事件的完成結果不再推進劇情。事件自有的視窗及非同步副作用仍須由事件實作處理取消與生命週期。
+
+## Molly 小遊戲
+
+`molly-handsome.js` / `.css` 是獨立視窗。`await MollyHandsome.open()` 回傳 `{status: 'completed'}` 或 `{status: 'cancelled'}`；重複開啟沿用目前 Promise，`MollyHandsome.close()` 取消並清除動畫。它不讀寫神社進度，也不發放提示。岡山第二章以第 7 列事件呼叫，停止該關 runtime 時關閉遊戲。
+
+每次成功點擊後重新隨機位置與方向；第 1–7 顆靜止，第 8–12／13–16／17–20 顆依序以活動區短邊每秒 0.18／0.42／0.82 倍移動，邊界反彈。移動按鈕只接受滑鼠／觸控 pointerdown 計次，不接受 Enter／空白鍵或 click 啟動，並排除 Tab 聚焦；返回按鈕保留鍵盤操作。中途退出不存次數。
+
+測試 checkpoint 可選配 `prepare(api)`，在同一次跳章儲存交易內設定道具與狀態；`api.setDeviceProgress(key, value)` 設定裝置進度。岡山「第二章（開始解謎）」給齊道具並標記兩份教學已讀，停在第二章 hint；不保留後續打卡或答案送出紀錄。
+
+岡山提示選擇器在 `stories/岡山神社/hint-choice.js` / `.css`，只回傳選擇或取消；`onSelect(name)` 必須保存成功回傳 true，否則留在視窗重試。神社流程以 `okayama-hint-earned-N` 保存已取得資格，`okayama-hint-遺構名稱` 保存已領提示，兩者數量差代表尚未領取的資格。關閉或重登後仍可續領；領取後下一次需重玩，全部領完則只顯示已停用選項，不再要求重玩。成功通知使用 `notifications/notice.js`。雷達讀取神社 `radar.hints` 及 `hintKeyPrefix`，右上選單只列已解鎖遺構，一次顯示一類黃點；每點表示搜尋位置，不代表遺構件數。`note` 可附單點備註。
+
+## 岡山第三章與完成
+
+清單答對時，同一次保存寫入 `okayama-checklist-submitted` 並移除清單；失敗回復道具及完成狀態，成功才關閉清單並顯示核對通知。第二章 hint 的「繼續劇情」接第三章 CSV。
+
+測試跳章的 `config.rebuild(api, player)` 在保存交易內重建道具與進度。重置及第一章開頭沒有 player，rebuild 仍會執行以回收清單，雷達保留；第一章取得道具節點兩項教學未讀；第二章起兩項已讀且補齊道具；第三章起清單移除，答案及三處打卡已完成。新 `api.removeItem(name)` 可移除物件，失敗由跳章交易回復。
+
+`completionNotice: { message, delayMs }` 配合 `api.finish()`：end 後前景等待指定時間，透過共用 notifications 顯示一次通知；確認後保存不再出現，未確認重登可再顯示，重置／切帳號取消舊通知及倒數。岡山為 3000ms；完成時解鎖五種雷達提示，雷達底部顯示完成文字，A／B／C 改用 `radar.completedLabels` 地名。
+
+已開始但尚未建立 player 的存檔，登入及模式切換時不提前播放；開啟共用聊天室才一起啟動所有已建立角色，避免列表因另一位角色先開啟而不顯示新對話。
+
+岡山神社已開放一般模式，列入解謎完成總數；未打卡仍須先到神社打卡。測試模式的重置／跳章、作弊打卡與雷達拖曳模擬維持測試者限定。`tests/chat/okayama-public.cjs` 使用一般帳號及模擬 GPS 訊號，經正常打卡按鈕驗證三章完整流程，Firebase 為測試替身、不寫入雲端資料。

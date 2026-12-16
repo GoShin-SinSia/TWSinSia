@@ -90,7 +90,12 @@ function createChatProfile({ config, state, dialog, show }) {
     },
     render() {
       const root = dialog(); if (!root) return;
-      root.querySelector('[data-profile-about]').textContent = current().about || '簡介尚未公開。';
+      const about = root.querySelector('[data-profile-about]');
+      about.replaceChildren();
+      (current().about || '簡介尚未公開。').split(/\r\n|\r|\n/).forEach((line, index) => {
+        if (index) about.appendChild(document.createElement('br'));
+        about.appendChild(document.createTextNode(line));
+      });
       renderLinks(root.querySelector('[data-profile-following]'), current().following, '尚無公開的關注內容');
       renderLinks(root.querySelector('[data-profile-posts]'), current().posts, '尚無貼文');
       for (const screen of root.querySelectorAll('[data-screen^="article-"]')) if (!canOpen(screen.dataset.screen.slice(8))) screen.remove();

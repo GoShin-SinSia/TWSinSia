@@ -16,3 +16,5 @@
 .checklist-stepper button { flex: 0 0 32px; height: 36px; padding: 0; border: 1px solid #c4a46b99; border-radius: 7px; color: var(--ink); background: #f4e8d5; cursor: pointer; font: inherit; }
 .checklist-stepper button:disabled { opacity: .4; cursor: default; }
 .checklist-stepper input::-webkit-inner-spin-button, .checklist-stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.checklist-dialogue-host:empty { display: none; }
+.checklist-dialogue-host > p, .checklist-dialogue-host > button { margin: 12px 18px; }

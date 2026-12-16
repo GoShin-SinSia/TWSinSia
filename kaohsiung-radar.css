@@ -14,7 +14,43 @@
 .radar-bag-symbol { display: block; width: 28px; height: 28px; border: 2px solid #7fb4ce; border-radius: 50%; background: radial-gradient(circle, #4f98ba 0 3px, transparent 4px), linear-gradient(transparent 47%, #a5cce0 48% 52%, transparent 53%), linear-gradient(90deg, transparent 47%, #a5cce0 48% 52%, transparent 53%); }
 
 .radar-device-area { display: flex; align-items: flex-start; gap: 10px; margin: 16px; }
+.radar-shrine-nav { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
 .radar-shrine-label { flex-shrink: 0; writing-mode: vertical-rl; padding: 10px 5px; border: 1px solid #bed5e3; border-radius: 6px; background: #e4eef4; color: #537b91; font: 400 13px/1.4 'Noto Sans TC', sans-serif; letter-spacing: 2px; }
 .radar-bag-item .bag-name { font-weight: 700; }
 
 .radar-target-label { position: absolute; left: calc(100% + 7px); top: 50%; transform: translateY(-50%); color: #416f88; font: 400 14px/1 'Noto Sans TC', sans-serif; }
+
+.radar-self { z-index: 1; pointer-events: none; }
+.radar-target { z-index: 2; }
+.radar-target.is-checked { background: #c96960; border-color: #fff0ed; box-shadow: 0 0 0 5px #d98b8030, 0 0 13px #c9696040; }
+.radar-target.is-checked .radar-target-label { color: #a4524b; }
+.radar-checkin { position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%); min-width: 62px; min-height: 44px; padding: 6px 10px; border: 1px solid #699bb6; border-radius: 8px; background: #f7fcff; color: #345c73; font: 400 15px/1.4 'Noto Sans TC', sans-serif; cursor: pointer; white-space: nowrap; }
+.radar-checkin[hidden] { display: none; }
+.radar-checkin-below { bottom: auto; top: calc(100% + 10px); }
+.radar-checkin:disabled { opacity: .55; cursor: wait; }
+.radar-dialogue-host:empty { display: none; }
+.radar-dialogue-host > p, .radar-dialogue-host > button { margin: 12px 18px; }
+
+/* 模擬定位僅由測試模式開啟，箭頭本身提供可觸控的拖曳範圍。 */
+button.radar-self { padding: 0; background: transparent; border-top: 0; border-radius: 0; }
+.radar-self[hidden], .radar-simulation[hidden] { display: none; }
+.kaohsiung-radar.is-simulating .radar-self { z-index: 3; width: 44px; height: 44px; border: 0; pointer-events: auto; touch-action: none; cursor: grab; }
+.kaohsiung-radar.is-simulating .radar-self::after { content: ''; position: absolute; left: 14px; top: 11px; border-left: 8px solid transparent; border-right: 8px solid transparent; border-bottom: 21px solid #287ca9; }
+.kaohsiung-radar.is-simulating .radar-self.is-dragging { cursor: grabbing; }
+.radar-simulation { margin-top: 12px; padding-top: 10px; border-top: 1px dashed #afc2ce; }
+.radar-simulation label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; font-size: 13px; color: #416f88; }
+.radar-sim-distances { font-variant-numeric: tabular-nums; }
+
+/* 解鎖提示只標搜尋位置，不表示現存件數。 */
+.radar-hint-select { position: absolute; top: 8px; right: 8px; z-index: 6; max-width: calc(100% - 16px); min-height: 32px; padding: 4px 7px; border: 1px solid #afc2ce; border-radius: 6px; background: #f7fafbf2; color: #3e6278; font: 12px/1.4 'Noto Sans TC', sans-serif; }
+.radar-hint-select[hidden] { display: none; }
+.radar-hints { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.radar-hint-dot { position: absolute; width: 10px; height: 10px; box-sizing: border-box; border: 1px solid #927015; border-radius: 50%; background: #f2c744; transform: translate(-50%, -50%); }
+.radar-hint-note { position: absolute; left: 0; top: calc(100% + 6px); white-space: nowrap; color: #73580f; background: #fff9e7e8; border-radius: 3px; padding: 2px 4px; font: 11px/1.4 'Noto Sans TC', sans-serif; }
+.radar-self, .kaohsiung-radar.is-simulating .radar-self { z-index: 4; }
+
+.radar-target-label { white-space: nowrap; }
+.radar-completion-status[hidden] { display: none; }
+
+.radar-shrine-nav button { cursor: pointer; }
+.radar-shrine-nav button:disabled { background: #e9ecee; border-color: #d1d6d9; color: #a0a8ad; opacity: 1; cursor: default; }
